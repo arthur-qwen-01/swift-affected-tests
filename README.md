@@ -58,7 +58,10 @@ swift package affected-tests --explain
 swift package affected-tests --base origin/main --explain
 ```
 
-If the plugin sandbox (macOS) blocks `git`, add `--disable-sandbox`:
+On macOS the plugin runs inside SwiftPM's sandbox, and `git` works there, so
+`--disable-sandbox` is not needed. That was measured on GitHub's macOS runner
+with Swift 6.2, with Homebrew's `git` and with Apple's `/usr/bin/git`. If a
+`git` set up differently is blocked all the same, turn the sandbox off:
 `swift package --disable-sandbox affected-tests …`
 
 SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
