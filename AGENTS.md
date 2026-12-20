@@ -61,7 +61,19 @@ swift test
 ```
 
 Where Swift isn't installed, as in a cloud session, run both in the
-`swift:6.2` Docker image, with the worktree mounted.
+`swift:6.2` Docker image. Mount the worktree at its own path
+(`-v "$PWD:$PWD" -w "$PWD"`), and in a worktree also git's own directory,
+which `git rev-parse --git-common-dir` names: the build keeps absolute paths
+in its caches, and the same `.build` mounted at another path fails to compile
+(measured: "PCH was compiled with module cache path …").
+
+**Coverage.** `Scripts/coverage.sh` measures the whole package, and in a
+Claude session `Scripts/coverage.sh --docker` does it on Linux in Docker. It
+must exit 0: lines, regions and functions each at 90% or more, and every Swift
+file under `Sources/` and `Plugins/` either measured or named in
+`Scripts/coverage-exclusions.md` with its reason. An exclusion is proposed to
+the Maintainer and accepted one at a time; untested code gets a test, not an
+exclusion. `--help` says the rest.
 
 - **Before a full test run**, look for another one:
   `pgrep -fl 'swift-build|swift-test|swift-frontend|xctest'`. The tests write
@@ -69,8 +81,9 @@ Where Swift isn't installed, as in a cloud session, run both in the
   two runs in different worktrees don't share files, but they do share the
   machine.
 - **After a merge, run the checks on main:** `swift build` with no errors or
-  warnings, `swift test` with every test passing, and
-  `python3 Docs/check-rows.py`, which must exit 0.
+  warnings, `swift test` with every test passing, `Scripts/coverage.sh`
+  (`--docker` in a Claude session), and `python3 Docs/check-rows.py`; both
+  scripts must exit 0.
 
 ## Tests
 

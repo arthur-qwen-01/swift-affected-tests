@@ -127,10 +127,13 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test   # 43 Swift Testing tests
+swift test             # 66 Swift Testing tests
+Scripts/coverage.sh    # coverage of the whole package; --help for options
 ```
 
-Code follows the rules in [CONVENTIONS.md](CONVENTIONS.md).
+Coverage must reach 90% of lines, regions and functions. Code follows the
+rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
+[AGENTS.md](AGENTS.md).
 
 Tested with Swift 6.2 on Linux, as a plugin and as a standalone tool, on a sample package mixing
 Swift Testing and XCTest. Not yet tested on macOS (plugin sandbox) or with Xcode-generated test IDs.
