@@ -1,28 +1,44 @@
 import Foundation
 
-/// A tolerant, regex-free scanner. It does not parse Swift: it removes comments and
-/// string literals, then looks at tokens and brace depth. Good enough to correlate
-/// imports and top-level test containers; not a compiler.
-public enum SourceScanner {
-    public static func scan(_ source: String) -> SourceFacts {
-        let code = Self.stripCommentsAndStrings(source)
-        return Self.facts(inCode: code)
+/// A tolerant scanner that reads tokens, with no parser and no regular
+/// expressions. It blanks comments and string literals, then looks at the
+/// tokens and the brace depth. Good enough to correlate imports and top-level
+/// test containers; not a compiler.
+public struct TokenScanner: SourceScanning, Sendable {
+    /// A file's tokens, line by line, with its comments and string literals
+    /// blanked.
+    public struct Tokens: Sendable {
+        init(lines: [[String]]) {
+            self.lines = lines
+        }
+
+        public let lines: [[String]]
     }
 
-    public static func scan(fileAt path: String) -> SourceFacts? {
-        guard let data = FileManager.default.contents(atPath: path) else {
-            return nil
+    public init() {}
+
+    public static func parse(_ source: String) -> Tokens {
+        let code = Self.stripCommentsAndStrings(source)
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            Self.tokenize(String(line))
         }
-        let source = String(decoding: data, as: UTF8.self)
-        return Self.scan(source)
+        return Tokens(lines: lines)
+    }
+
+    public static func imports(in source: Tokens) -> Set<String> {
+        let modules = source.lines.compactMap(Self.importedModule(inTokens:))
+        return Set(modules)
+    }
+
+    public static func testDeclarations(in source: Tokens) -> TestDeclarations {
+        let tokens = Array(source.lines.joined())
+        return Self.testDeclarations(inTokens: tokens)
     }
 
     // MARK: Declarations
 
-    /// The facts of code whose comments and strings are stripped: its
-    /// imports, and the top-level types and tests it declares.
-    static func facts(inCode code: String) -> SourceFacts {
-        let tokens = Self.tokenize(code)
+    /// The top-level types and the tests that tokens declare.
+    static func testDeclarations(inTokens tokens: [String]) -> TestDeclarations {
         // Each token with the one after it; the last with an empty string.
         let nextTokens = Array(tokens.dropFirst()) + [""]
         var topLevelTypes: [String] = []
@@ -61,8 +77,7 @@ public enum SourceScanner {
                 break
             }
         }
-        return SourceFacts(
-            imports: Self.imports(in: code),
+        return TestDeclarations(
             topLevelTypes: topLevelTypes,
             freeTestFunctions: freeTestFunctions,
             declaresTests: declaresTests
@@ -79,18 +94,9 @@ public enum SourceScanner {
 
     // MARK: Imports
 
-    static func imports(in code: String) -> Set<String> {
-        let lines = code.split(separator: "\n")
-        let modules = lines.compactMap { line in
-            Self.importedModule(onLine: String(line))
-        }
-        return Set(modules)
-    }
-
-    /// The module an `import` on this line names, or nil when the line imports
-    /// nothing. For `import struct Models.User`, this is `Models`.
-    static func importedModule(onLine line: String) -> String? {
-        let tokens = Self.tokenize(line)
+    /// The module an `import` in a line's tokens names, or nil when the line
+    /// imports nothing. For `import struct Models.User`, this is `Models`.
+    static func importedModule(inTokens tokens: [String]) -> String? {
         let statement = Self.droppingAttributesAndModifiers(ArraySlice(tokens))
         guard statement.first == "import" else {
             return nil
@@ -333,28 +339,3 @@ public enum SourceScanner {
     private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 }
 
-
-/// What a lightweight, syntax-only scan of one Swift file finds.
-public struct SourceFacts: Equatable, Sendable {
-    public init(
-        imports: Set<String>,
-        topLevelTypes: [String],
-        freeTestFunctions: [String],
-        declaresTests: Bool
-    ) {
-        self.imports = imports
-        self.topLevelTypes = topLevelTypes
-        self.freeTestFunctions = freeTestFunctions
-        self.declaresTests = declaresTests
-    }
-
-    /// Modules named in `import` statements (including `@testable import`).
-    public let imports: Set<String>
-    /// Names of top-level types declared or extended in the file
-    /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
-    public let topLevelTypes: [String]
-    /// Names of top-level functions marked `@Test` (Swift Testing free functions).
-    public let freeTestFunctions: [String]
-    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
-    public let declaresTests: Bool
-}

@@ -118,7 +118,7 @@ public struct SelectorOptions {
 
 
 /// Selects test files by correlating imports with changed modules.
-public struct Selector {
+public struct Selector<Scanner: SourceScanning>: Sendable {
     // …
 }
 ```
@@ -147,11 +147,12 @@ the diff shows what changed, and every item starts at the same column whatever
 the name before the parenthesis.
 
 ```swift
-// Example: `Selector.init`
+// Example: `Selector.init(model:options:scanner:readFile:)`
 public init(
     model: PackageModel,
     options: SelectorOptions = .init(),
-    readFile: ((String) -> SourceFacts?)? = nil
+    scanner: Scanner.Type,
+    readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
 
 // Counter-example: a target in `SelectorTests`, before
@@ -236,7 +237,7 @@ way.
 
 ```swift
 // Example: `Selector.swift`
-public struct Selector {
+public struct Selector<Scanner: SourceScanning>: Sendable {
     public init(
         // …
     ) {
@@ -418,7 +419,7 @@ Every stored property of every type is a `let`. A value that changes is a new
 value: a method returns a copy with the change, as
 `TestTargetSelection.runningAll(because:)` does, and a value built in steps is
 built in local variables and made in one go at the end, as
-`SourceScanner.facts(inCode:)` makes its `SourceFacts`. A function's local
+`TokenScanner.testDeclarations(inTokens:)` makes its `TestDeclarations`. A function's local
 variables may be `var`, and a computed property is declared with `var`, as
 Swift requires.
 
@@ -513,11 +514,11 @@ instance member from a static one, without looking up where the name is
 declared. A parameter that shadows a property can't be mistaken for it.
 
 ```swift
-// Example: `SelectorTests.select(_:options:)` and `SourceScanner.scan(_:)`
-let selector = Selector(model: Self.model, options: options) { path in
-    Self.files[path].map(SourceScanner.scan)
-}
+// Example: `TokenScanner.parse(_:)`
 let code = Self.stripCommentsAndStrings(source)
+let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+    Self.tokenize(String(line))
+}
 
 // Counter-example: `Selector.owningTarget(of:)`, before
 if let t = model.targets.first(where: { $0.sources.contains(file) }) { return t }
@@ -538,14 +539,15 @@ one, is never a parameter's default value.
 reaches, which makes it untestable coverage; it is also part of the ABI.
 
 ```swift
-// Example: `Selector.init`
+// Example: `Selector.init(model:options:scanner:readFile:)`
 public init(
     model: PackageModel,
     options: SelectorOptions = .init(),
-    readFile: ((String) -> SourceFacts?)? = nil
+    scanner: Scanner.Type,
+    readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
     // …
-    self.readFile = readFile ?? SourceScanner.scan(fileAt:)
+    self.readFile = readFile ?? Scanner.scan(fileAt:)
 }
 
 // Counter-example: the same initializer, before
@@ -691,12 +693,12 @@ values go where. A condition inside a case's body hides part of that decision
 below the case it belongs to.
 
 ```swift
-// Example: `SourceScanner.facts(inCode:)`
+// Example: `TokenScanner.testDeclarations(inTokens:)`
 case "@" where next == "Test" && depth == 0:
-    facts.declaresTests = true
+    declaresTests = true
     pendingTestAttribute = true
 case "@" where next == "Test" || next == "Suite":
-    facts.declaresTests = true
+    declaresTests = true
 
 // Counter-example: the same cases, before
 case "@":
@@ -775,7 +777,7 @@ case "--base": o.base = value(arg)
 **Check:**
 `grep -rnE '^[[:space:]]*(case|default)[^:]*:[[:space:]]*[^[:space:]/]' Sources Plugins Tests`
 finds only the enum cases with associated values in
-`SourceScanner.stripCommentsAndStrings(_:)`.
+`TokenScanner.stripCommentsAndStrings(_:)`.
 
 ### A case's comment follows its pattern
 
@@ -830,7 +832,7 @@ beside a spaced operator suggests the wrong grouping: `i..<i + count` reads as
 `(i..<i) + count`.
 
 ```swift
-// Example: `skip(_:)` in `SourceScanner.stripCommentsAndStrings(_:)`
+// Example: `skip(_:)` in `TokenScanner.stripCommentsAndStrings(_:)`
 let blanks = s[i..<end].map(blanked)
 
 // Counter-example
@@ -932,7 +934,7 @@ return String(decoding: data, as: UTF8.self)
 // Counter-example: the same method, before
 var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
 
-// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+// Example: `TokenScanner.stripCommentsAndStrings(_:)`
 while i < s.count, let context = stack.last {
 
 // Counter-example: the same loop, before
@@ -977,7 +979,7 @@ inside it costs the reader on every pass. A condition a case needs goes in its
 pattern, and a step goes in a named function.
 
 ```swift
-// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+// Example: `TokenScanner.stripCommentsAndStrings(_:)`
 while i < s.count, let context = stack.last {
     switch context {
     case .code(let parens):
@@ -1050,7 +1052,7 @@ says so. Stating it also makes the compiler check that every value it holds is
 
 ```swift
 // Example: `Selector`
-public struct Selector: Sendable {
+public struct Selector<Scanner: SourceScanning>: Sendable {
     // …
     public let readFile: @Sendable (String) -> SourceFacts?
 }
