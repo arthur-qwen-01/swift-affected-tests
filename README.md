@@ -141,8 +141,9 @@ it: on Linux for every push, on macOS for every pull request. Code follows the
 rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
 [AGENTS.md](AGENTS.md).
 
-Tested with Swift 6.2 on Linux, as a plugin and as a standalone tool, on a sample package mixing
-Swift Testing and XCTest. Not yet tested on macOS (plugin sandbox) or with Xcode-generated test IDs.
+Built and tested with Swift 6.2 on Linux and macOS by GitHub Actions. Run by hand on Linux, as a
+plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Not yet tested:
+the plugin inside SwiftPM's sandbox on macOS, and Xcode-generated test IDs.
 
 ## Ideas for the next version
 
