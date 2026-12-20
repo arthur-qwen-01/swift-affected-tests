@@ -1,0 +1,1028 @@
+# Code conventions
+
+How code in this repository is written, beyond what the compiler already
+enforces. Each rule says what it asks, why, and shows an example and a
+counter-example. The rules hold for all Swift code here: `Sources/`, `Plugins/`
+and `Tests/`.
+
+They are adapted from the conventions of another framework, with that
+project's history taken out. A rule is added, changed or dropped by editing
+this file, saying why.
+
+**The rules are guidelines.** Where keeping one would cost more than it gives,
+the code departs from it, with a `//` comment at that place saying why, and the
+rule lists the exception. A place that departs from a rule without that is a
+bug to fix. Today there are no exceptions.
+
+**How to read an example.** An example labeled with a method is this
+repository's own code. An unlabeled one is a sketch of the shape. A
+counter-example labeled with a method is that code as it was before these
+conventions were applied, at commit `bcab5da`. *Check* gives a command that
+finds what breaks a rule, where one can; run it from the repository root.
+
+## Contents
+
+- [Formatting](#formatting)
+  - [Four spaces, no tabs, no trailing whitespace](#four-spaces-no-tabs-no-trailing-whitespace)
+  - [Blank lines](#blank-lines)
+  - [No hard line length](#no-hard-line-length)
+  - [A list that breaks puts one item on each line](#a-list-that-breaks-puts-one-item-on-each-line)
+  - [An expression that breaks puts the operator first](#an-expression-that-breaks-puts-the-operator-first)
+  - [No vertical alignment](#no-vertical-alignment)
+- [Files](#files)
+  - [The general comes first, the detail it uses follows](#the-general-comes-first-the-detail-it-uses-follows)
+  - [A file's top-level code comes first](#a-files-top-level-code-comes-first)
+- [Types](#types)
+  - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
+  - [A stored property is a `let`, set by an initializer the type writes out](#a-stored-property-is-a-let-set-by-an-initializer-the-type-writes-out)
+- [Comments](#comments)
+  - [A comment says what the code does first](#a-comment-says-what-the-code-does-first)
+- [Members and `self`](#members-and-self)
+  - [A member is always qualified](#a-member-is-always-qualified)
+- [Parameters](#parameters)
+  - [A closure parameter is optional, and the body supplies the default](#a-closure-parameter-is-optional-and-the-body-supplies-the-default)
+- [Guards](#guards)
+  - [A guard comes first, never after a change of state](#a-guard-comes-first-never-after-a-change-of-state)
+  - [A guard's else body is one statement](#a-guards-else-body-is-one-statement)
+  - [A guard is never nested inside another conditional](#a-guard-is-never-nested-inside-another-conditional)
+  - [An early exit is a guard, not an `if` inside an `if`](#an-early-exit-is-a-guard-not-an-if-inside-an-if)
+  - [A guard in a loop skips an iteration or ends the loop](#a-guard-in-a-loop-skips-an-iteration-or-ends-the-loop)
+- [`switch` and `case`](#switch-and-case)
+  - [A case's condition is in its pattern](#a-cases-condition-is-in-its-pattern)
+  - [A case that only returns comes first, where the patterns allow it](#a-case-that-only-returns-comes-first-where-the-patterns-allow-it)
+  - [A value chosen per case is bound by a `switch` expression](#a-value-chosen-per-case-is-bound-by-a-switch-expression)
+  - [A case's body is on a line of its own](#a-cases-body-is-on-a-line-of-its-own)
+  - [A case's comment follows its pattern](#a-cases-comment-follows-its-pattern)
+- [Operators](#operators)
+  - [An operator is spaced by its operands](#an-operator-is-spaced-by-its-operands)
+  - [A range is written tight, and an expression operand is parenthesized](#a-range-is-written-tight-and-an-expression-operand-is-parenthesized)
+- [Expressions](#expressions)
+  - [One step per expression](#one-step-per-expression)
+  - [A conversion is bound on a line of its own](#a-conversion-is-bound-on-a-line-of-its-own)
+  - [A long ternary is an `if … else` expression over several lines](#a-long-ternary-is-an-if--else-expression-over-several-lines)
+- [Optionals and errors](#optionals-and-errors)
+  - [Force unwrapping is allowed only very seldom](#force-unwrapping-is-allowed-only-very-seldom)
+- [Loops](#loops)
+  - [A value-building loop is `map`, `flatMap` or `reduce(into:)`](#a-value-building-loop-is-map-flatmap-or-reduceinto)
+  - [A loop's body stays shallow](#a-loops-body-stays-shallow)
+- [Tests](#tests)
+  - [Every public initializer, method and computed property has a test that calls it](#every-public-initializer-method-and-computed-property-has-a-test-that-calls-it)
+- [Left out](#left-out)
+
+## Formatting
+
+### Four spaces, no tabs, no trailing whitespace
+
+Indent by four spaces, never a tab. A line ends with its last character, and an
+opening brace ends the line that opens the block. A short closure inside an
+expression, as `{ $0.target < $1.target }`, may stay on its line.
+
+**Why:** one indentation renders the same in every editor, diff and review
+tool, and whitespace nobody can see makes changes nobody meant.
+
+```swift
+// Example: `Paths.normalize(_:)`
+while result.count > 1, result.hasSuffix("/") {
+    result.removeLast()
+}
+
+// Counter-example: the same loop, before
+while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
+```
+
+**Check:** `grep -rlP '\t' Sources Plugins Tests`,
+`grep -rnE '[[:space:]]+$' Sources Plugins Tests` and
+`grep -rnE '^[[:space:]]*\{[[:space:]]*$' Sources Plugins Tests` find nothing.
+
+### Blank lines
+
+One blank line between a file's opening comment or imports and its first
+declaration, and two between top-level declarations. A `// MARK:` comment
+between top-level declarations takes the two blank lines above it. One blank
+line between members.
+
+**Why:** the two blank lines mark where one top-level declaration ends and the
+next begins, which a single blank line between members doesn't.
+
+```swift
+// Example: `Selector.swift`
+public struct SelectorOptions {
+    // …
+}
+
+
+/// Selects test files by correlating imports with changed modules.
+public struct Selector {
+    // …
+}
+```
+
+### No hard line length
+
+A line has no column limit, in code or in comments. Break it where the break
+helps the reader, and keep it whole where it reads at a glance.
+
+**Why:** where a line breaks is decided by what reads best, since a fixed
+column forces breaks in the middle of a phrase and hides the shape of the code;
+and editors wrap soft, so a fixed column adds churn whenever a name changes.
+This document is the exception: its prose is wrapped at 80 columns, so that it
+reads the same in a terminal. Its headings, the links in its contents, the
+commands and the counter-examples quoted as the code was are left whole.
+
+### A list that breaks puts one item on each line
+
+When a parameter or argument list doesn't fit a line, each parameter or
+argument goes on a line of its own, indented four spaces from the line that
+opens the list, and the closing parenthesis goes on a line of its own, at that
+line's indentation. A type's conformance list stays on one line however long.
+
+**Why:** a rename then changes one line, not every line aligned under it, so
+the diff shows what changed, and every item starts at the same column whatever
+the name before the parenthesis.
+
+```swift
+// Example: `Selector.init`
+public init(
+    model: PackageModel,
+    options: SelectorOptions = .init(),
+    readFile: ((String) -> SourceFacts?)? = nil
+) {
+
+// Counter-example: a target in `SelectorTests`, before
+.init(name: "FeatureTests", moduleName: "FeatureTests", kind: .test, directory: "/pkg/Tests/FeatureTests",
+      sources: [ … ],
+      dependencies: ["Feature", "Other"]),
+```
+
+**Check:** `grep -rnE '^( {4})* {1,3}[^ ]' Sources Plugins Tests` finds no line
+indented by anything but a multiple of four, which is how a continuation
+aligned under a parenthesis shows, apart from doc comments and the usage text
+in `main.swift`.
+
+### An expression that breaks puts the operator first
+
+When an expression breaks at a binary operator, the operator starts the
+continuation line, indented four spaces.
+
+**Why:** the reader sees at the left edge how the lines join, without reading
+to the end of the line before.
+
+```swift
+// Example: `Selector.isVersionedManifest(_:_:)`
+return name == "Package.swift"
+    && relative.hasPrefix("Package@swift-")
+    && relative.hasSuffix(".swift")
+    && !relative.contains("/")
+
+// Counter-example
+return name == "Package.swift" &&
+    relative.hasPrefix("Package@swift-") &&
+    // …
+```
+
+**Check:** `grep -rnE '(&&|\|\||[-+*/]|\?\?)$' Sources Plugins Tests`, comments
+and string literals left out, finds nothing.
+
+### No vertical alignment
+
+A run of lines is not padded into columns: no `=`, colon, case body or trailing
+comment lined up with its neighbors. One space goes where the grammar wants
+one. A code sample in a doc comment, and the usage text of `main.swift`, may
+align, since they read as a table.
+
+**Why:** a line reads by its own words and spacing, not by columns padded to
+match its neighbors. And a rename in one line doesn't realign the lines around
+it, so the diff holds only the change.
+
+```swift
+// Example
+let stdout = out.fileHandleForReading.readDataToEndOfFile()
+let stderr = err.fileHandleForReading.readDataToEndOfFile()
+
+// Counter-example
+let model     = self.model
+let affected  = self.reverseClosure(of: changed)
+```
+
+## Files
+
+### The general comes first, the detail it uses follows
+
+A file reads from the general to the detailed. Its main type, the one its
+public API enters through, comes first; the types it uses follow; the detail,
+often internal or private, comes last. Within a type, and within each group of
+its members, a member comes above the members it calls, so a reader who wants
+to know more reads on down.
+
+Where the member groups would put a detail above the code that uses it, such as
+a nested type or a static helper that only one method or property uses, the
+detail moves into an extension further down the file. Its access stays as it
+was: on each member, or once on the extension when all its members share it.
+Moving code doesn't change its access.
+
+A local function stays above the statements that call it, as Swift requires.
+
+**Why:** a reader opening a file sees what it does first, and dives into how
+only when they choose to, as in a C or C++ file, where the general
+implementation is on top and the `static`, protected or private detail follows.
+Detail that only the file needs gathers at the bottom, where it is out of the
+way.
+
+```swift
+// Example: `Selector.swift`
+public struct Selector {
+    public init(
+        // …
+    ) {
+        // …
+    }
+
+    public func select(changedFiles: [String]) -> Selection {
+        // … calls classify, reverseClosure and testTargetSelections
+    }
+
+    // MARK: Changed files
+
+    func classify(_ files: [String]) -> Changes {
+        // …
+    }
+
+    // … the rest, down to `relative(_:)`, which the methods above call
+
+    public let model: PackageModel
+    // …
+}
+
+public struct SelectorOptions {
+    // …
+}
+
+public struct Selection: Codable, Equatable {
+    // …
+}
+
+extension Selector {
+    /// The changed files, sorted by what they belong to.
+    struct Changes {
+        // …
+    }
+}
+
+// Counter-example: `Output.swift`, before
+extension Selection {
+    /// "`label`: `items`", or nil when there are no items.
+    static func line(_ label: String, listing items: [String]) -> String? {
+        // … a helper, above the public API that uses it
+    }
+
+    public func json() throws -> String {
+        // …
+    }
+
+    // …
+}
+```
+
+**Check:** no `grep` reads what calls what, so this is kept by reading.
+
+### A file's top-level code comes first
+
+A file with top-level code, such as `main.swift`, starts with it, after its
+`import`s. The types and functions that code uses follow, from the general to
+the detailed. A value they read is not a global `let` but a `static let` on a
+type, which is set the first time it is read. A global `let` in `main.swift` is
+set only when the program reaches it.
+
+**Why:** the program is what a reader looks at first, and it reads as an
+outline; the details it calls on come after, as in a C or C++ file that puts
+the general implementation on top. A `static let` stays safe to read from the
+top of the file, where a global `let` declared further down is not yet set.
+
+```swift
+// Example: `main.swift`
+import AffectedTestsCore
+import Foundation
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let options = parse(arguments)
+// … the rest of the program
+
+struct Options {
+    // …
+
+    /// The text `--help` prints.
+    static let usage = """
+    USAGE: affected-tests [options]
+    // …
+    """
+}
+
+func parse(_ arguments: [String]) -> Options {
+    // …
+}
+
+// Counter-example: `main.swift`, before
+let usage = """
+USAGE: affected-tests [options]
+// …
+"""
+
+struct Options {
+    // …
+}
+
+func parse(_ args: [String]) -> Options {
+    // …
+}
+
+let options = parse(Array(CommandLine.arguments.dropFirst()))
+// … the rest of the program
+```
+
+**Check:** the first line of `main.swift` that isn't an `import` or blank is a
+statement, not a declaration:
+
+```sh
+grep -m1 -nvE '^(import |$)' Sources/affected-tests/main.swift
+```
+
+## Types
+
+### A type lays out its members in groups
+
+Every struct, class, actor, protocol and extension lays out its members in
+groups, in this order: nested types, initializers, methods, properties. Every
+`let` and `var` is a property, computed ones included, so the properties are at
+the bottom. A `typealias` is a nested type, `deinit` an initializer and a
+`subscript` a method, and `static` doesn't change a member's group. An enum's
+`case`s come before all of these. Within a group, members go from the general
+to the detailed, as
+[The general comes first](#the-general-comes-first-the-detail-it-uses-follows)
+says; the stored properties keep the order their initializer takes them in. A
+test suite is a type like any other: its fixtures are properties, below its
+tests.
+
+**Why:** a reader finds a member by what kind it is, without searching, and
+every type has the same shape: what it contains and how it is made come first,
+what it does next, and the values it holds last.
+
+```swift
+// Example: `PackageModel`
+public struct PackageModel: Codable, Equatable {
+    public enum Kind: String, Codable {
+        // …
+    }
+
+    public struct Target: Codable, Equatable {
+        // …
+    }
+
+    public init(root: String, targets: [Target]) {
+        // …
+    }
+
+    public func normalized() -> PackageModel {
+        // …
+    }
+
+    public func target(named name: String) -> Target? {
+        // …
+    }
+
+    /// Absolute path of the package root.
+    public let root: String
+    public let targets: [Target]
+}
+
+// Counter-example: `SelectorOptions`, before
+public struct SelectorOptions {
+    public var runAllOnUnownedFiles = false
+    public var runAllFiles: [String] = ["Package.swift", "Package.resolved"]
+
+    public init() {}
+}
+```
+
+**Check:** no `grep` reads a type's members by group, so this is kept by
+reading.
+
+### A stored property is a `let`, set by an initializer the type writes out
+
+Every stored property of every type is a `let`. A value that changes is a new
+value: a method returns a copy with the change, as
+`TestTargetSelection.runningAll(because:)` does, and a value built in steps is
+built in local variables and made in one go at the end, as
+`SourceScanner.facts(inCode:)` makes its `SourceFacts`. A function's local
+variables may be `var`, and a computed property is declared with `var`, as
+Swift requires.
+
+Every type writes out its initializer, even where Swift's memberwise
+initializer would do the same. A type that is only decoded, such as
+`PackageModel`'s `Describe`, relies on `Decodable`'s `init(from:)` instead.
+
+**Why:** in the Maintainer's words, from the review of pull request #1: "They
+can all be initialised using the initialiser." A value that can't change is
+whole from the moment it is made, so no code sees it half built, and it can be
+shared between tasks without a lock, which the move to Structured Concurrency
+needs. A written-out initializer shows how a value is made, and still works
+when the type is public, whose memberwise initializer is internal.
+
+```swift
+// Example: `Shell.Output`
+struct Output {
+    init(status: Int32, stdout: Data, stderr: Data) {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+
+    let status: Int32
+    let stdout: Data
+    let stderr: Data
+}
+
+// Counter-example: the same type, before
+struct Output {
+    var status: Int32
+    var stdout: Data
+    var stderr: Data
+}
+
+// Example: `Selection.TestTargetSelection.runningAll(because:)`
+func runningAll(because reason: String) -> Self {
+    Self(
+        target: self.target,
+        // …
+        all: true,
+        // …
+        reasons: self.reasons + [reason]
+    )
+}
+
+// Counter-example: the same method, before
+mutating func runAll(because reason: String) {
+    self.all = true
+    self.reasons.append(reason)
+}
+```
+
+**Check:**
+`grep -rnE '^\s*(public |private |fileprivate |internal |static )*var \w+: [^{=]+$' Sources Plugins Tests`
+finds no stored `var` declared without a value; one declared with a value, as
+`var x = 0`, is told from a local variable by reading.
+
+## Comments
+
+### A comment says what the code does first
+
+An ordinary `//` comment opens with a short paragraph saying what the code
+does, in plain words. After it come only the reasons a maintainer needs at that
+spot, one short line each, as a list. A history of the design goes in the
+commit message, not the comment.
+
+**Why:** a reader comes to a comment to learn what the code does; a reason they
+need is easier to find on a line of its own, and a history mid-sentence buries
+both.
+
+```swift
+// Example: `Paths.normalize(_:)`
+// Resolves symlinks in the longest prefix that exists, and appends the
+// rest unchanged.
+// - A deleted file keeps its path this way.
+
+// Counter-example: the same comment, before
+// Resolve symlinks for the longest existing prefix; deleted files keep their tail.
+```
+
+## Members and `self`
+
+### A member is always qualified
+
+An instance member is written with `self.`, a static one with `Self.`. A call
+through another type's name, as `Paths.normalize(_:)` or `Shell.run(_:in:)`
+from `Git`, is qualified already.
+
+**Why:** a member is told apart from a local or a parameter at a glance, and an
+instance member from a static one, without looking up where the name is
+declared. A parameter that shadows a property can't be mistaken for it.
+
+```swift
+// Example: `SelectorTests.select(_:options:)` and `SourceScanner.scan(_:)`
+let selector = Selector(model: Self.model, options: options) { path in
+    Self.files[path].map(SourceScanner.scan)
+}
+let code = Self.stripCommentsAndStrings(source)
+
+// Counter-example: `Selector.owningTarget(of:)`, before
+if let t = model.targets.first(where: { $0.sources.contains(file) }) { return t }
+```
+
+**Check:** no `grep` tells a member from a local of the same name, so this is
+kept by reading.
+
+## Parameters
+
+### A closure parameter is optional, and the body supplies the default
+
+A closure a caller may leave out is an optional parameter, `nil` by default,
+and the body picks the closure with `??`. A closure, or a function named as
+one, is never a parameter's default value.
+
+**Why:** a default closure in a signature is code that no test of the caller
+reaches, which makes it untestable coverage; it is also part of the ABI.
+
+```swift
+// Example: `Selector.init`
+public init(
+    model: PackageModel,
+    options: SelectorOptions = .init(),
+    readFile: ((String) -> SourceFacts?)? = nil
+) {
+    // …
+    self.readFile = readFile ?? SourceScanner.scan(fileAt:)
+}
+
+// Counter-example: the same initializer, before
+public init(model: PackageModel, options: SelectorOptions = .init(), readFile: @escaping (String) -> SourceFacts? = SourceScanner.scan(fileAt:)) {
+```
+
+## Guards
+
+A guard states a condition the rest of the function may assume. The rules
+below keep it doing that. They hold for a function's body, a local function's
+included, but not for a closure inside it: a closure is a small function of its
+own, shaped by the code it serves.
+
+### A guard comes first, never after a change of state
+
+A guard comes first, or after declarations and other guards. It never follows
+code that has changed state. A guard after a loop or a branch that changes
+nothing is fine.
+
+**Why:** a guard after a state change refuses after the function has already
+acted, and the reader meets the refusal after the code it refuses.
+
+```swift
+// Example: `Shell.run(_:in:)`, with running the program in a step of its own
+let output = try Self.execute(arguments, in: directory)
+guard output.status == 0 else {
+    throw ShellError(arguments: arguments, output: output)
+}
+return String(decoding: output.stdout, as: UTF8.self)
+
+// Counter-example: the same method, before
+try process.run()
+// … reads the pipes
+process.waitUntilExit()
+guard process.terminationStatus == 0 else {
+    throw ShellError(…)
+}
+```
+
+### A guard's else body is one statement
+
+Where the refusal is a single `return` and the condition binds nothing, invert
+the guard. Otherwise the body calls a local function or a private method that
+names the step. A named step followed by `return` is two statements: write
+`return self.step(…)`, which Swift allows in a method that returns nothing
+too.
+
+**Why:** the else is the exit. When it is one line, the reader sees where the
+function leaves and is back on the main path at once, and a named helper says
+what the exit does.
+
+```swift
+// Example: `Selector.including(changedFile:in:)`
+guard facts.declaresTests else {
+    return selection.runningAll(because: "\(relative): helper file changed")
+}
+
+// Counter-example: `Selector.select(changedFiles:)`, before
+guard let target = owningTarget(of: file) else {
+    if options.runAllOnUnownedFiles && Paths.isInside(file, model.root) {
+        selection.runAllReason = selection.runAllReason ?? "…"
+    }
+    selection.ignoredFiles.append(relative(file))
+    continue
+}
+```
+
+### A guard is never nested inside another conditional
+
+A guard isn't written inside an `if`, inside another guard's else body, or
+inside a `case` (for that, see the `switch` rules).
+
+**Why:** a guard reads as a precondition of the function it is in. Nested, it
+is a precondition of nothing in particular, and the reader has to work out
+which path it guards.
+
+```swift
+// Example: `loadModel(_:packagePath:)` in `main.swift`
+guard let modelPath = options.modelPath else {
+    return try PackageModel.describe(packageAt: packagePath)
+}
+guard let data = FileManager.default.contents(atPath: modelPath) else {
+    fail("cannot read \(modelPath)")
+}
+
+// Counter-example: the same code, before
+if let modelPath = options.modelPath {
+    guard let data = FileManager.default.contents(atPath: modelPath) else { fail("cannot read \(modelPath)") }
+    model = try JSONDecoder().decode(PackageModel.self, from: data)
+} else {
+    model = try PackageModel.describe(packageAt: packagePath)
+}
+```
+
+### An early exit is a guard, not an `if` inside an `if`
+
+**Why:** each nested `if` adds a level the reader carries to the end of the
+block. A guard ends the function's interest in that case where it stands and
+leaves the rest unindented.
+
+```swift
+// Example: `Paths.join(_:_:)`
+guard !relative.hasPrefix("/") else {
+    return relative
+}
+
+// Counter-example: the same method, before
+if relative.hasPrefix("/") { return relative }
+```
+
+### A guard in a loop skips an iteration or ends the loop
+
+A guard may stand inside a loop's body, where it exits with `continue` to skip
+an iteration or `break` to end the loop. Its else body is that exit, and at
+most one statement before it: a call that names the step the skip needs.
+
+**Why:** inside a loop, a guard states what the rest of an iteration may
+assume, as it states a function's precondition elsewhere, and the same reason
+keeps its exit brief.
+
+```swift
+// Example
+for file in files {
+    guard file.hasSuffix(".swift") else {
+        continue
+    }
+    // …
+}
+```
+
+Today no loop here holds a guard: the loops of `Selector.select(changedFiles:)`
+that did became `reduce` over named steps.
+
+## `switch` and `case`
+
+### A case's condition is in its pattern
+
+A condition that decides whether a case applies goes in the case, as `case …
+where`, never in a `guard` or an `if` inside its body.
+
+**Why:** the patterns of a `switch` are where a reader looks to see which
+values go where. A condition inside a case's body hides part of that decision
+below the case it belongs to.
+
+```swift
+// Example: `SourceScanner.facts(inCode:)`
+case "@" where next == "Test" && depth == 0:
+    facts.declaresTests = true
+    pendingTestAttribute = true
+case "@" where next == "Test" || next == "Suite":
+    facts.declaresTests = true
+
+// Counter-example: the same cases, before
+case "@":
+    if i + 1 < tokens.count {
+        let attr = tokens[i + 1]
+        if attr == "Test" || attr == "Suite" { facts.declaresTests = true }
+        if attr == "Test" && depth == 0 { pendingTestAttribute = true }
+    }
+```
+
+### A case that only returns comes first, where the patterns allow it
+
+A case whose whole job is to return goes at the top of the `switch`, as a
+`case … where` of its own, so the early exit is the first thing a reader
+meets.
+
+**Why:** an early exit has to catch the reader's eye, and an `if` buried in a
+case's body doesn't.
+
+**When it yields:** where the paths that do nothing are several and share no
+pattern, putting each first means negating it into a case of its own. Prefer
+one `default` that returns, with a comment naming the paths it covers; Swift
+requires `default` last.
+
+```swift
+// Example: `Selector.classify(_:into:)`
+switch (runAllFile, target) {
+case _ where self.isBuildOutput(file):
+    // Build output is never a source change, even when not git-ignored.
+    return
+case (let runAllFile?, _):
+    // …
+```
+
+### A value chosen per case is bound by a `switch` expression
+
+**Why:** a constant bound once can't be left unassigned on a path, and the
+compiler says so if a case is missed.
+
+```swift
+// Example: `AffectedTestsPlugin.model(of:)`
+let kind = switch module.kind {
+case .test:
+    "test"
+// …
+default:
+    "library"
+}
+
+// Counter-example: the same code, before
+let kind: String
+switch module.kind {
+case .test: kind = "test"
+// …
+default: kind = "library"
+}
+```
+
+### A case's body is on a line of its own
+
+Every `switch`, whether a statement or an expression, puts a case's body on the
+line after its pattern, never after the colon.
+
+**Why:** every `switch` has one shape. A body that grows by a statement or a
+comment changes nothing else.
+
+```swift
+// Example
+case "--base":
+    options.base = value(argument)
+
+// Counter-example: `parse(_:)` in `main.swift`, before
+case "--base": o.base = value(arg)
+```
+
+**Check:**
+`grep -rnE '^[[:space:]]*(case|default)[^:]*:[[:space:]]*[^[:space:]/]' Sources Plugins Tests`
+finds only the enum cases with associated values in
+`SourceScanner.stripCommentsAndStrings(_:)`.
+
+### A case's comment follows its pattern
+
+A comment about a case goes on the line after the case's pattern, inside its
+body, never on the line above the `case` or after its body on the same line.
+
+**Why:** the comment is read with the case it explains, after its pattern, as a
+body's first line is. Above the `case`, it reads as the end of the case before;
+and when cases are reordered, a comment inside its case moves with it.
+
+```swift
+// Example: `AffectedTestsPlugin.performCommand(context:arguments:)`
+case 3:
+    // `--format regex` found nothing to run.
+    throw ExitCode(3)
+
+// Counter-example: the same case, before
+case 3: throw ExitCode(3)   // --format regex: nothing to run
+```
+
+## Operators
+
+### An operator is spaced by its operands
+
+A binary operator has a space on each side, and the ternary `? :` is spaced the
+same way. A unary operator is written against its operand.
+
+**Why:** spacing shows how an expression groups. A binary operator joins two
+operands, so it stands between them; a unary operator belongs to its one
+operand.
+
+```swift
+// Example
+let hidden = self.ignoredFiles.count - 10
+guard !names.isEmpty else {
+
+// Counter-example
+let hidden = self.ignoredFiles.count-10
+```
+
+**Check:**
+`grep -rnE '[A-Za-z0-9_)\]](\+|-|\*|==|!=|<=|>=|&&|\|\||\?\?)[A-Za-z0-9_(]' Sources Plugins Tests`,
+string literals left out, finds nothing.
+
+### A range is written tight, and an expression operand is parenthesized
+
+A range is `a..<b` or `a...b`, with no space around the operator. An operand of
+a range that is itself an expression is parenthesized, as `i..<(i + count)`.
+
+**Why:** a range is one value, and written tight it reads as one. A tight range
+beside a spaced operator suggests the wrong grouping: `i..<i + count` reads as
+`(i..<i) + count`.
+
+```swift
+// Example: `skip(_:)` in `SourceScanner.stripCommentsAndStrings(_:)`
+let blanks = s[i..<end].map(blanked)
+
+// Counter-example
+let blanks = s[i ..< i + count].map(blanked)
+```
+
+**Check:** `grep -rnE ' (\.\.<|\.\.\.) ' Sources Plugins Tests` finds nothing.
+
+## Expressions
+
+### One step per expression
+
+A compound expression is split into named steps. Mapping or filtering a
+collection is a loop's rule, and may chain.
+
+**Why:** each step gets a name a reader can check on its own and a debugger can
+stop on.
+
+```swift
+// Example: `Paths.isInside(_:_:)`
+let prefix = directory.hasSuffix("/") ? directory : directory + "/"
+return path == directory || path.hasPrefix(prefix)
+
+// Counter-example: the same method, before
+path == directory || path.hasPrefix(directory.hasSuffix("/") ? directory : directory + "/")
+```
+
+### A conversion is bound on a line of its own
+
+A conversion such as `Int128(span)` is bound to a name before the expression
+that uses it. A line whose whole job is converting and combining, as
+`let total = Int128(units) * Int128(span)`, is one step.
+
+**Why:** binding the conversion gives the converted value a name, so the
+formula reads as the formula and not as type conversions.
+
+```swift
+// Example
+let previous = Int128(self.previous)
+let span = Int128(self.span)
+return previous * left <= room * span
+
+// Counter-example
+return Int128(self.previous) * left <= room * Int128(self.span)
+```
+
+Today the code here has no numeric conversions inside a formula.
+
+### A long ternary is an `if … else` expression over several lines
+
+A short ternary stays on one line. One with a long arm is an `if … else`
+expression, with `if` and `else` on lines of their own.
+
+**Why:** dividing a complex choice over several lines, with `if` and `else`
+each on a line of its own, makes it readable; a short choice reads at a glance
+as a ternary and needs no more.
+
+```swift
+// Example: `AffectedTestsPlugin.ExitCode.description`
+if self.status == 3 {
+    "no affected tests"
+} else {
+    "affected-tests failed with exit code \(self.status)"
+}
+
+// Example: a short ternary, which stays
+let separator = base.hasSuffix("/") ? "" : "/"
+
+// Counter-example: the same description, before
+var description: String { status == 3 ? "no affected tests" : "affected-tests failed with exit code \(status)" }
+```
+
+**Check:** `grep -rnE '[^?]\? .* : ' Sources Plugins Tests` lists the ternaries;
+which arms are long is read by hand.
+
+## Optionals and errors
+
+### Force unwrapping is allowed only very seldom
+
+Don't force unwrap: no `!` after an optional, no `as!`, no `try!` and no
+implicitly unwrapped optional (`T!`). A method that throws throws instead, a
+method that returns an optional returns `nil`, and otherwise a `guard let`
+names the case where the value is missing. Where a value can truly never be
+missing and handling it would cost more than it gives, a force unwrap is the
+exception: a `//` comment at that place says why it can't fail, and this rule
+lists it. Today there are none. In a test, `try #require(…)` unwraps.
+
+**Why:** in the Maintainer's words, from the review of pull request #1:
+"remove force unwrap. method throws!" A force unwrap that fails stops the
+process with no message the caller can act on, where a thrown error reaches the
+caller, and from `main.swift` the user, with what went wrong.
+
+```swift
+// Example: `Selection.json()`
+let decoded = try JSONSerialization.jsonObject(with: encoded)
+guard let fields = decoded as? [String: Any] else {
+    throw SelectionEncodingError()
+}
+
+// Counter-example: the same method, before
+var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+
+// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+while i < s.count, let context = stack.last {
+
+// Counter-example: the same loop, before
+while i < s.count {
+    switch stack.last! {
+```
+
+**Check:** `grep -rnE 'as!|try!|[A-Za-z0-9_)\]]!' Sources Plugins Tests`,
+`!=` left out, finds nothing.
+
+## Loops
+
+### A value-building loop is `map`, `flatMap` or `reduce(into:)`
+
+`compactMap` and `filter` count too. A loop that returns early, accumulates more
+than one thing across its iterations, or mutates storage in place stays a loop.
+
+**Why:** the result is then a constant, and the call names what the loop does.
+A loop that builds a value in a `var` makes the reader trace every iteration to
+learn what comes out.
+
+```swift
+// Example: `Selection.filterRegex`
+let alternatives = self.testTargets.flatMap(\.filterAlternatives)
+return alternatives.joined(separator: "|")
+
+// Counter-example: the same property, before
+var alternatives: [String] = []
+for t in testTargets {
+    if t.all {
+        alternatives.append("^\(module)\\.")
+        continue
+    }
+    // …
+}
+```
+
+### A loop's body stays shallow
+
+**Why:** a loop's body is read once per iteration, so every level of nesting
+inside it costs the reader on every pass. A condition a case needs goes in its
+pattern, and a step goes in a named function.
+
+```swift
+// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+while i < s.count {
+    switch stack.last! {
+    case .code(let parens):
+        stepInCode(interpolationParens: parens)
+    case .string(let hashes, let multiline):
+        stepInString(hashes: hashes, multiline: multiline)
+    }
+}
+```
+
+The counter-example is the same loop before: one `switch` whose cases held
+`if`s, `while`s and a `repeat` up to four levels deep.
+
+## Tests
+
+Coverage rules are to follow; until then, this one.
+
+### Every public initializer, method and computed property has a test that calls it
+
+A test calls each public initializer, method and computed property directly,
+not only through other code. A stored property is covered by the tests that
+read it. Internal code may be tested too, through `@testable import`, as
+`PathsTests` tests `Paths`; it doesn't become public for that.
+
+**Why:** in the Maintainer's words, from the review of pull request #1:
+"Check if there's test that involves the `normalize`. If not … add tests."
+Code that a test reaches only through other code is tested only for the inputs
+that code happens to pass: `Paths.normalize(_:)` was called by every selector
+test, but none of them gave it a symlink.
+
+```swift
+// Example: `PackageModelTests`
+@Test func targetNamedFindsATargetByItsName() {
+    let target = PackageModel.Target(name: "Core", /* … */)
+    let model = PackageModel(root: "/pkg", targets: [target])
+    #expect(model.target(named: "Core") == target)
+    #expect(model.target(named: "Missing") == nil)
+}
+```
+
+**Check:** no command lists what a test calls directly, so this is kept by
+reading.
+
+## Left out
+
+Two of the original's rules have nothing to hold here, and are left out until
+they do:
+
+- The blank lines inside the original's namespace, `extension Framework {`: this
+  package has no namespace extension.
+- On a hot path, an array of existentials is walked by its indices: nothing
+  here walks an array of existentials per decision, and the rule rests on
+  the original's measurements.

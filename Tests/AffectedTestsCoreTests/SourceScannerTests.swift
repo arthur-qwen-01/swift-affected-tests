@@ -57,4 +57,22 @@ import Testing
         #expect(!facts.declaresTests)
         #expect(facts.topLevelTypes == ["User"])
     }
+
+    @Test func scanFileAtReadsAFile() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let path = try directory.write("import Core\n@Test func checks() {}\n", to: "Checks.swift")
+        let expected = SourceFacts(imports: ["Core"], topLevelTypes: [], freeTestFunctions: ["checks"], declaresTests: true)
+        #expect(SourceScanner.scan(fileAt: path) == expected)
+    }
+
+    @Test func scanFileAtGivesNilForAMissingFile() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        #expect(SourceScanner.scan(fileAt: directory.path(of: "Missing.swift")) == nil)
+    }
 }

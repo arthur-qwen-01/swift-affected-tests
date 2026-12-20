@@ -127,8 +127,10 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test   # 13 Swift Testing tests for the scanner and selector
+swift test   # 43 Swift Testing tests
 ```
+
+Code follows the rules in [CONVENTIONS.md](CONVENTIONS.md).
 
 Tested with Swift 6.2 on Linux, as a plugin and as a standalone tool, on a sample package mixing
 Swift Testing and XCTest. Not yet tested on macOS (plugin sandbox) or with Xcode-generated test IDs.
