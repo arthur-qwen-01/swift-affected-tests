@@ -65,6 +65,13 @@ SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
 ends with. So `--format regex`'s exit status 3, "no tests are affected", comes
 out of the plugin as 1, like an error (measured with Swift 6.2.4 on Linux).
 
+SwiftPM shows everything a plugin writes on its own standard output, and only
+the plugin's diagnostics on standard error. So the plugin reports the tool's
+errors as a diagnostic, on standard error, and standard output holds only the
+result. `--explain`'s explanation, which the tool writes to standard error,
+comes out of the plugin on standard output, after the result: don't capture
+the output of a run with `--explain`.
+
 ### As a standalone tool
 
 ```sh
