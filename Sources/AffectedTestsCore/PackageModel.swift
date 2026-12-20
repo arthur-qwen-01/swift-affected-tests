@@ -65,6 +65,14 @@ public struct PackageModel: Codable, Equatable, Sendable {
         }
     }
 
+    /// True when `path` is the package root or lies inside it, once both are
+    /// normalized.
+    public func contains(_ path: String) -> Bool {
+        let root = Paths.normalize(self.root)
+        let file = Paths.normalize(path)
+        return Paths.isInside(file, root)
+    }
+
     /// Absolute path of the package root.
     public let root: String
     public let targets: [Target]

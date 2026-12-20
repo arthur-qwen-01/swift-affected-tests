@@ -67,6 +67,15 @@ import Testing
         #expect(model.target(named: "Missing") == nil)
     }
 
+    @Test func containsTellsAPathInsideTheRootFromOneOutside() {
+        let model = PackageModel(root: "/repo/tools/affected", targets: [])
+        #expect(model.contains("/repo/tools/affected"))
+        #expect(model.contains("/repo/tools/affected/Sources/Core/Core.swift"))
+        #expect(model.contains("/repo/tools/affected/../affected/README.md"))
+        #expect(!model.contains("/repo/tools/affected-other/README.md"))
+        #expect(!model.contains("/repo/Sources/Core/Core.swift"))
+    }
+
     @Test func describeReadsAPackageWithSwiftPM() throws {
         let directory = try TemporaryDirectory()
         defer {

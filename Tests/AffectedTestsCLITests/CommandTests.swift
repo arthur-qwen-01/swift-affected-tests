@@ -135,6 +135,35 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test func aListThatMissesThePackageIsWarnedAbout() throws {
+        let repository = try Self.package(in: "tools/affected")
+        defer {
+            repository.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        // The root as the model gives it, and the top level as git does.
+        // - On macOS the two can differ in spelling, as /var and
+        //   /private/var.
+        let root = repository.path(of: "tools/affected")
+        let top = try Git.topLevel(of: repository.path)
+        let run = try Self.run(repository, changing: "Sources/Core/Core.swift\nREADME.md")
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors == ["warning: no path in the --changed-files list (2 read) is inside the package at \(root); relative paths are read from \(top)"])
+    }
+
+    @Test func aListWithOnePathInsideThePackageIsNotWarnedAbout() throws {
+        let repository = try Self.package(in: "tools/affected")
+        defer {
+            repository.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        let run = try Self.run(repository, changing: "README.md\ntools/affected/Sources/Core/Core.swift")
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(run.errors.isEmpty)
+    }
+
     @Test func aChangedFilesListThatCannotBeReadIsAnError() throws {
         let package = try Self.package()
         defer {

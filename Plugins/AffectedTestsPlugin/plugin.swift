@@ -30,18 +30,39 @@ struct AffectedTestsPlugin: CommandPlugin {
         process.waitUntilExit()
         switch process.terminationStatus {
         case 0:
-            // What `--explain` wrote, shown where it was before.
-            FileHandle.standardError.write(Data(errorText.utf8))
+            Self.pass(errors: errorText)
         case 3:
             // `--format regex` found nothing to run.
             // - SwiftPM exits with 1 for any plugin that fails, whatever its
             //   status, so only this error's message tells it from an error.
-            FileHandle.standardError.write(Data(errorText.utf8))
+            Self.pass(errors: errorText)
             throw ExitCode(3)
         case let status:
             Self.report(errors: errorText)
             throw ExitCode(status)
         }
+    }
+
+    /// Passes on what the tool wrote to standard error when it succeeded: each
+    /// `warning: ` line as a warning diagnostic, which reaches SwiftPM's
+    /// standard error, and the rest, what `--explain` wrote, where it was
+    /// before, which is SwiftPM's standard output after the result.
+    /// - A warning written to the plugin's standard error would reach
+    ///   SwiftPM's standard output too, and a script reading the result would
+    ///   take it for part of it. Item 22 of TODOs-Archive.md.
+    static func pass(errors text: String) {
+        let prefix = "warning: "
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let warnings = lines.filter { line in
+            line.hasPrefix(prefix)
+        }
+        let rest = lines.filter { line in
+            !line.hasPrefix(prefix)
+        }
+        for warning in warnings {
+            Diagnostics.warning(String(warning.dropFirst(prefix.count)))
+        }
+        FileHandle.standardError.write(Data(rest.joined(separator: "\n").utf8))
     }
 
     /// Reports what the tool wrote to standard error when it failed as one
