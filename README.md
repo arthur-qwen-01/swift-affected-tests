@@ -127,7 +127,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 66 Swift Testing tests
+swift test             # 67 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 ```
 
