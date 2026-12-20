@@ -7,14 +7,17 @@ public enum Git {
         let git = ["git", "--no-optional-locks"]
         let topLevel = try Shell.run(git + ["rev-parse", "--show-toplevel"], in: directory)
         let top = topLevel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let committed = ["diff", "--name-only", "--no-renames", "\(base)...HEAD"]
-        let uncommitted = ["diff", "--name-only", "--no-renames", "HEAD"]
-        let untracked = ["ls-files", "--others", "--exclude-standard"]
+        // Asks for names ending in NUL.
+        // - Otherwise git quotes a name with a non-ASCII character or a
+        //   double quote, and escapes those characters.
+        let committed = ["diff", "--name-only", "-z", "--no-renames", "\(base)...HEAD"]
+        let uncommitted = ["diff", "--name-only", "-z", "--no-renames", "HEAD"]
+        let untracked = ["ls-files", "-z", "--others", "--exclude-standard"]
         let queries = includeUncommitted ? [committed, uncommitted, untracked] : [committed]
         let outputs = try queries.map { query in
             try Shell.run(git + query, in: top)
         }
-        let paths = outputs.flatMap(Self.lines).map { path in
+        let paths = outputs.flatMap(Self.names).map { path in
             Paths.join(top, path)
         }
         var seen: Set<String> = []
@@ -23,8 +26,9 @@ public enum Git {
         }
     }
 
-    static func lines(_ s: String) -> [String] {
-        s.split(separator: "\n").map(String.init)
+    /// The names in the output of a git command run with `-z`.
+    static func names(_ s: String) -> [String] {
+        s.split(separator: "\0").map(String.init)
     }
 }
 
