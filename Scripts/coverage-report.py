@@ -4,16 +4,20 @@ function-level exclusions listed in a coverage-exclusions.md file.
 
 Usage: llvm-cov export … | coverage-report.py <exclusions.md> [options]
 
-  --label NAME   name this run in the table header (e.g. "Example framework")
+  --label NAME   name this run in the table header (e.g. "affected-tests, Linux")
   --root PATH    only report files under this directory
   --ignore REGEX leave out files whose path matches (e.g. the test sources)
-  --min PERCENT  exit 1 if total line coverage is below this
+  --min PERCENT  exit 1 if total line, region or function coverage is below this
+  --source PATH  a source file the report must account for (repeatable): one
+                 that no test reaches is an error, unless an exclusion names it
+  --module NAME  a module whose name is shortened away in --verbose (repeatable)
   --verbose      list every excluded function
   --exclusions-only
                  print the exclusions and skip the table
 
-Exit status: 0 passed, 1 below --min or no lines measured, 2 the exclusions
-file is unusable or an exclusion matched nothing.
+Exit status: 0 passed; 1 below --min, no lines measured, or a --source that
+no test reaches and no exclusion names; 2 the exclusions file is unusable or an
+exclusion matched nothing.
 
 Reads the JSON on stdin. Functions whose demangled name matches an exclusion
 expression for their file are dropped from the totals, and the reason given
@@ -27,11 +31,15 @@ Counting a line as covered when *any* region on it ran would be simpler, but
 then a branch that never ran inside a function that did reads as covered
 lines, and the line figure reads higher than it is.
 
-Brought over from another project, which adapted it from the Maintainer's earlier
-project with four changes: a reason is required for every pattern and shown in
-the output; a pattern or section that matches nothing is an error, not
-ignored; a demangler failure is an error rather than a silent fallback that
-disables every exclusion; and a threshold can fail the run.
+Four things keep the figures honest: a reason is required for every pattern
+and shown in the output; a pattern or section that matches nothing is an
+error, not ignored; a demangler failure is an error rather than a silent
+fallback that disables every exclusion; and a threshold can fail the run.
+
+A source file that no test reaches is in none of llvm-cov's function records,
+so it would be missing from the table without a word. Each --source is
+therefore accounted for: measured, or named by an exclusion section, whose
+reason is printed with it as not measured, or else the run fails.
 """
 
 import argparse
@@ -114,6 +122,24 @@ def demangle(names):
     return demangled
 
 
+def unmeasured(sources, files, dropped_paths, exclusions):
+    """Split the --source files that no function record reaches into those an
+    exclusion section names, with that exclusion, and those nobody named."""
+    named, unnamed = [], []
+    for source in sorted(sources):
+        if source in files or source in dropped_paths:
+            continue
+        exclusion = next(
+            (e for e in exclusions if e.section != "*" and source.endswith(e.section)), None
+        )
+        if exclusion:
+            exclusion.hits += 1
+            named.append((source, exclusion))
+        else:
+            unnamed.append(source)
+    return named, unnamed
+
+
 def matching(exclusions, file_path, demangled_name):
     for exclusion in exclusions:
         applies = exclusion.section == "*" or file_path.endswith(exclusion.section)
@@ -171,7 +197,7 @@ def collect(data, exclusions, root, ignore):
     /private/tmp/…, so an unresolved comparison matched no file at all
     (measured, from a clone in a temporary folder).
     """
-    files, dropped, regions = {}, [], {}
+    files, dropped, regions, dropped_paths = {}, [], {}, set()
     functions = []
     for function in data["functions"]:
         if not function["filenames"]:
@@ -183,6 +209,7 @@ def collect(data, exclusions, root, ignore):
         kept, excluded = regions.setdefault(path, ([], []))
         if exclusion := matching(exclusions, path, name):
             dropped.append((name, exclusion))
+            dropped_paths.add(path)
             excluded.extend(function["regions"])
             continue
         kept.extend(function["regions"])
@@ -199,18 +226,27 @@ def collect(data, exclusions, root, ignore):
             stats["regions_covered"] += 1 if region[4] > 0 else 0
     for path, stats in files.items():
         stats["lines"] = line_hits(*regions[path])
-    return files, dropped
+    return files, dropped, dropped_paths
 
 
 PRIVATE_DISCRIMINATOR = re.compile(r"\((\w+) in _[0-9A-F]{16,}\)")
 OPAQUE_TYPE = re.compile(r"<<opaque return type of [^>]*>>(\.\d+)?\??")
-# The module and its main type are both named Framework, so only a name that
-# starts a qualified path is the module: `Framework.Framework.Window.init`
-# shortens to `Framework.Window.init`, not to `Window.init`.
-MODULE_PREFIX = re.compile(r"(?<![\w.])Framework\.")
 
 
-def readable(name):
+def module_prefix(modules):
+    """The pattern for a module name that starts a qualified path, or None.
+
+    Only a name at the start of a path is the module, so that a type named
+    like its module keeps its name: in `Core.Core.init`, only the first
+    `Core.` goes.
+    """
+    if not modules:
+        return None
+    names = "|".join(re.escape(module) for module in modules)
+    return re.compile(rf"(?<![\w.])(?:{names})\.")
+
+
+def readable(name, prefix=None):
     """Shorten a demangled name to the part a person needs.
 
     llvm-cov's names carry private discriminators, opaque-type placeholders and
@@ -225,7 +261,8 @@ def readable(name):
         head, owner = name.split(" in ", 1)
         name = owner.split(" in ")[-1].strip()
         kind = "closure" if head.lstrip().startswith(("closure", "implicit closure")) else head.split()[0]
-    name = MODULE_PREFIX.sub("", name)
+    if prefix:
+        name = prefix.sub("", name, count=1)
     name = re.sub(r"\s*:\s*(some|Swift\.\w+|\(\))$", "", name)  # trailing return type
     name = re.sub(r"\s+", " ", name).strip()
     return f"{name}  ({kind})" if kind else name
@@ -235,16 +272,16 @@ def percentage(covered, total):
     return "     -" if total == 0 else f"{100.0 * covered / total:5.1f}%"
 
 
-def report(files, dropped, exclusions, label, minimum, verbose, exclusions_only):
+def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose, exclusions_only):
     title = f"Coverage: {label}" if label else "Coverage"
-    header = f"{'File':<44} {'Lines':>8} {'Regions':>9} {'Functions':>10}"
+    header = f"{'File':<52} {'Lines':>8} {'Regions':>9} {'Functions':>10}"
     if not exclusions_only:
         print(f"{title} (lines and regions derived from function regions)")
         print(header)
         print("─" * len(header))
 
     totals = dict.fromkeys(("lc", "lt", "rc", "rt", "fc", "ft"), 0)
-    for path in sorted(files, key=lambda p: os.path.basename(p)):
+    for path in sorted(files, key=lambda p: shown(p, root)):
         if exclusions_only:
             break
         stats = files[path]
@@ -257,25 +294,34 @@ def report(files, dropped, exclusions, label, minimum, verbose, exclusions_only)
         totals["fc"] += stats["functions_covered"]
         totals["ft"] += stats["functions"]
         print(
-            f"{os.path.basename(path):<44} "
+            f"{shown(path, root):<52} "
             f"{percentage(lines_covered, lines_total):>8} "
             f"{percentage(stats['regions_covered'], stats['regions']):>9} "
             f"{percentage(stats['functions_covered'], stats['functions']):>10}"
         )
 
     if exclusions_only:
-        report_exclusions(dropped, verbose)
+        report_exclusions(dropped, named, root, prefix, verbose)
         return True
 
     print("─" * len(header))
     print(
-        f"{'TOTAL':<44} "
+        f"{'TOTAL':<52} "
         f"{percentage(totals['lc'], totals['lt']):>8} "
         f"{percentage(totals['rc'], totals['rt']):>9} "
         f"{percentage(totals['fc'], totals['ft']):>10}"
     )
 
-    report_exclusions(dropped, verbose)
+    report_exclusions(dropped, named, root, prefix, verbose)
+
+    # A source no test reaches and no exclusion names would otherwise be left
+    # out of the table without a word, and the total would read as the
+    # project's when it is only part of it.
+    if unnamed:
+        print("\nerror: no test reaches these sources, and no exclusion names them:")
+        for path in unnamed:
+            print(f"  {shown(path, root)}")
+        return False
 
     # Nothing measured is a failure, not a pass: with no lines there is no
     # percentage to hold against the floor, and an empty table exiting 0 reads
@@ -286,14 +332,27 @@ def report(files, dropped, exclusions, label, minimum, verbose, exclusions_only)
         return False
 
     if minimum is not None:
-        actual = 100.0 * totals["lc"] / totals["lt"]
-        if actual < minimum:
-            print(f"\nline coverage {actual:.1f}% is below the required {minimum:.1f}%")
+        below = [
+            f"{kind} coverage {100.0 * covered / total:.1f}%"
+            for kind, covered, total in (
+                ("line", totals["lc"], totals["lt"]),
+                ("region", totals["rc"], totals["rt"]),
+                ("function", totals["fc"], totals["ft"]),
+            )
+            if total and 100.0 * covered / total < minimum
+        ]
+        if below:
+            print(f"\n{', '.join(below)} below the required {minimum:.1f}%")
             return False
     return True
 
 
-def report_exclusions(dropped, verbose):
+def shown(path, root):
+    """`path` as the table shows it: relative to `root` when inside it."""
+    return path[len(root):] if root and path.startswith(root) else path
+
+
+def report_exclusions(dropped, named, root, prefix, verbose):
     if dropped:
         by_exclusion = {}
         for name, exclusion in dropped:
@@ -308,12 +367,17 @@ def report_exclusions(dropped, verbose):
             if len(names) > 20 and not verbose:
                 print(f"       ⚠︎ one rule, {len(names)} functions: check it is not too broad (--verbose to list)")
             if verbose:
-                for name in sorted({readable(n) for n in names}):
+                for name in sorted({readable(n, prefix) for n in names}):
                     print(f"       · {name}")
         if not verbose:
             print("  (--verbose lists them)")
     else:
         print("\nNo exclusions applied.")
+    if named:
+        print(f"\nNot measured, {len(named)} file(s), no test reaches them:")
+        for path, exclusion in named:
+            print(f"  {shown(path, root)}")
+            print(f"       {exclusion.reason}")
 
 
 def main():
@@ -326,6 +390,10 @@ def main():
     parser.add_argument("--exclusions-only", action="store_true",
                         help="print the exclusions and skip the table")
     parser.add_argument("--min", dest="minimum", type=float, default=None)
+    parser.add_argument("--source", dest="sources", action="append", default=[],
+                        help="a source file the report must account for")
+    parser.add_argument("--module", dest="modules", action="append", default=[],
+                        help="a module name to shorten away in --verbose")
     arguments = parser.parse_args()
 
     try:
@@ -333,7 +401,9 @@ def main():
         data = json.load(sys.stdin)["data"][0]
         root = os.path.realpath(arguments.root) + os.sep if arguments.root else None
         ignore = re.compile(arguments.ignore) if arguments.ignore else None
-        files, dropped = collect(data, exclusions, root, ignore)
+        files, dropped, dropped_paths = collect(data, exclusions, root, ignore)
+        sources = [os.path.realpath(source) for source in arguments.sources]
+        named, unnamed = unmeasured(sources, files, dropped_paths, exclusions)
     except ExclusionError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -352,8 +422,9 @@ def main():
             )
         return 2
 
-    return 0 if report(files, dropped, exclusions, arguments.label, arguments.minimum,
-                       arguments.verbose, arguments.exclusions_only) else 1
+    prefix = module_prefix(arguments.modules)
+    return 0 if report(files, dropped, named, unnamed, root, prefix, arguments.label,
+                       arguments.minimum, arguments.verbose, arguments.exclusions_only) else 1
 
 
 if __name__ == "__main__":
