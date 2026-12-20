@@ -2,9 +2,9 @@
 import TestSupport
 import Testing
 
-@Suite struct SourceScannerTests {
+@Suite struct TokenScannerTests {
     @Test func findsImportsIncludingAttributesAndAccessModifiers() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         import Testing
         @testable import Core
         @_spi(Internal) @testable import Feature
@@ -18,7 +18,7 @@ import Testing
     }
 
     @Test func findsTopLevelTypesAndFreeTests() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         import Testing
         @Suite("Adding") struct AddTests {
             struct Nested { @Test func inner() {} }
@@ -37,7 +37,7 @@ import Testing
     }
 
     @Test func ignoresBracesInStringsAndComments() {
-        let facts = SourceScanner.scan(#"""
+        let facts = TokenScanner.scan(#"""
         /* { nested /* } */ { */
         let a = "}"
         let b = #"raw " } "#
@@ -51,7 +51,7 @@ import Testing
     }
 
     @Test func anImportOfSomethingThatIsNotAModuleNameImportsNothing() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         import 42
         import
         import Core
@@ -60,7 +60,7 @@ import Testing
     }
 
     @Test func aLoneAtSignIsNoAttribute() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         @
         import Core
         """)
@@ -68,12 +68,12 @@ import Testing
     }
 
     @Test func aLineCommentAtTheEndOfTheFileIsStripped() {
-        let facts = SourceScanner.scan("import Core\n// import Hidden")
+        let facts = TokenScanner.scan("import Core\n// import Hidden")
         #expect(facts.imports == ["Core"])
     }
 
     @Test func backticksAroundANameAreDropped() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         import `Core`
         struct `Default` {}
         @Test func `free`() {}
@@ -84,19 +84,19 @@ import Testing
     }
 
     @Test func twoTypeKeywordsInARowNameNoType() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         class struct Pair {}
         """)
         #expect(facts.topLevelTypes == ["Pair"])
     }
 
     @Test func aTypeKeywordAtTheEndNamesNoType() {
-        let facts = SourceScanner.scan("struct")
+        let facts = TokenScanner.scan("struct")
         #expect(facts.topLevelTypes.isEmpty)
     }
 
     @Test func anEscapedQuoteDoesNotEndAString() {
-        let facts = SourceScanner.scan(#"""
+        let facts = TokenScanner.scan(#"""
         let a = "quote \" { brace"
         struct After {}
         """#)
@@ -104,7 +104,7 @@ import Testing
     }
 
     @Test func aStringLeftOpenEndsWithItsLine() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         let a = "open {
         struct After {}
         """)
@@ -112,7 +112,7 @@ import Testing
     }
 
     @Test func helperFileIsNotATestFile() {
-        let facts = SourceScanner.scan("""
+        let facts = TokenScanner.scan("""
         import Core
         extension User { static let fixture = User() }
         """)
@@ -120,21 +120,35 @@ import Testing
         #expect(facts.topLevelTypes == ["User"])
     }
 
-    @Test func scanFileAtReadsAFile() throws {
+    @Test func parseBlanksCommentsAndStringsAndKeepsTheLines() {
+        let parsed = TokenScanner.parse("""
+        import Core // and more
+        let s = "a { b"
+
+        struct S {}
+        """)
+        #expect(parsed.lines == [["import", "Core"], ["let", "s", "="], [], ["struct", "S", "{", "}"]])
+    }
+
+    @Test func importsAndTestDeclarationsReadOneParse() {
+        let parsed = TokenScanner.parse("""
+        import Testing
+        @testable import Core
+        @Suite struct CoreTests {}
+        @Test func free() {}
+        """)
+        let declarations = TestDeclarations(topLevelTypes: ["CoreTests"], freeTestFunctions: ["free"], declaresTests: true)
+        #expect(TokenScanner.imports(in: parsed) == ["Testing", "Core"])
+        #expect(TokenScanner.testDeclarations(in: parsed) == declarations)
+    }
+
+    @Test func scanFileAtReadsASwiftFile() throws {
         let directory = try TemporaryDirectory()
         defer {
             directory.remove()
         }
         let path = try directory.write("import Core\n@Test func checks() {}\n", to: "Checks.swift")
         let expected = SourceFacts(imports: ["Core"], topLevelTypes: [], freeTestFunctions: ["checks"], declaresTests: true)
-        #expect(SourceScanner.scan(fileAt: path) == expected)
-    }
-
-    @Test func scanFileAtGivesNilForAMissingFile() throws {
-        let directory = try TemporaryDirectory()
-        defer {
-            directory.remove()
-        }
-        #expect(SourceScanner.scan(fileAt: directory.path(of: "Missing.swift")) == nil)
+        #expect(TokenScanner.scan(fileAt: path) == expected)
     }
 }

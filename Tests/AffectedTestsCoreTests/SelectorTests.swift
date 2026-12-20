@@ -146,6 +146,23 @@ import Testing
         #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/FeatureHelpers.swift: helper imports Feature"))
     }
 
+    @Test func aSelectorWorksWithAnotherScanner() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let source = try directory.write("", to: "Sources/Core/Core.swift")
+        let test = try directory.write("uses Core\nsuite CoreSuite\ntest checksCore\n", to: "Tests/CoreTests/CoreTests.swift")
+        let other = try directory.write("uses Other\ntest checksOther\n", to: "Tests/CoreTests/OtherTests.swift")
+        let targets: [PackageModel.Target] = [
+            .init(name: "Core", moduleName: "Core", kind: .library, directory: directory.path(of: "Sources/Core"), sources: [source], dependencies: []),
+            .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test, other], dependencies: ["Core"]),
+        ]
+        let selector = Selector(model: PackageModel(root: directory.path, targets: targets), scanner: LineScanner.self)
+        let selection = selector.select(changedFiles: [source])
+        #expect(selection.filterRegex == #"^CoreTests\.(?:CoreSuite)/|^CoreTests\.(?:checksCore)\("#)
+    }
+
     @Test func optionsDefaultToTheManifestsAndIgnoringUnownedFiles() {
         let options = SelectorOptions()
         #expect(!options.runAllOnUnownedFiles)
@@ -175,7 +192,7 @@ import Testing
         files: [String: String] = Self.files
     ) -> Selection {
         let selector = Selector(model: model, options: options) { path in
-            files[path].map(SourceScanner.scan)
+            files[path].map(TokenScanner.scan)
         }
         return selector.select(changedFiles: changed)
     }

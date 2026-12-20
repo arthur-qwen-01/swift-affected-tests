@@ -6,16 +6,22 @@ import Foundation
 /// 2. Changed source targets, and all targets that depend on them, are "affected".
 /// 3. A test file is selected when it imports an affected module, or when it changed itself.
 /// 4. A selected file contributes its top-level types and `@Test` functions to the filter.
-public struct Selector: Sendable {
-    /// - Parameter readFile: reads a file; `SourceScanner.scan(fileAt:)` when nil.
+///
+/// `Scanner` finds the facts of a file: `TokenScanner` unless another is
+/// named, as in `Selector(model: model, scanner: OtherScanner.self)`.
+public struct Selector<Scanner: SourceScanning>: Sendable {
+    /// - Parameters:
+    ///   - scanner: the scanner the selector reads files with.
+    ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
     public init(
         model: PackageModel,
         options: SelectorOptions = .init(),
+        scanner: Scanner.Type,
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
         self.model = model.normalized()
         self.options = options
-        self.readFile = readFile ?? SourceScanner.scan(fileAt:)
+        self.readFile = readFile ?? Scanner.scan(fileAt:)
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -229,6 +235,19 @@ public struct Selector: Sendable {
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
     public let readFile: @Sendable (String) -> SourceFacts?
+}
+
+
+extension Selector where Scanner == TokenScanner {
+    /// A selector with today's scanner, `TokenScanner`.
+    /// - Parameter readFile: reads a file; `TokenScanner.scan(fileAt:)` when nil.
+    public init(
+        model: PackageModel,
+        options: SelectorOptions = .init(),
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
+    ) {
+        self.init(model: model, options: options, scanner: TokenScanner.self, readFile: readFile)
+    }
 }
 
 
