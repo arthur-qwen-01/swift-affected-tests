@@ -8,22 +8,6 @@ import PackagePlugin
 /// All arguments are forwarded to the tool.
 @main
 struct AffectedTestsPlugin: CommandPlugin {
-    struct ExitCode: Error, CustomStringConvertible {
-        init(_ status: Int32) {
-            self.status = status
-        }
-
-        let status: Int32
-
-        var description: String {
-            if self.status == 3 {
-                "no affected tests"
-            } else {
-                "affected-tests failed with exit code \(self.status)"
-            }
-        }
-    }
-
     func performCommand(context: PluginContext, arguments: [String]) async throws {
         let modelPath = context.pluginWorkDirectory.appending("package-model.json").string
         let modelURL = URL(fileURLWithPath: modelPath)
@@ -98,5 +82,24 @@ struct AffectedTestsPlugin: CommandPlugin {
             return nil
         }
         return target.name
+    }
+}
+
+
+extension AffectedTestsPlugin {
+    struct ExitCode: Error, CustomStringConvertible {
+        init(_ status: Int32) {
+            self.status = status
+        }
+
+        let status: Int32
+
+        var description: String {
+            if self.status == 3 {
+                "no affected tests"
+            } else {
+                "affected-tests failed with exit code \(self.status)"
+            }
+        }
     }
 }

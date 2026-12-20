@@ -30,6 +30,7 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [An expression that breaks puts the operator first](#an-expression-that-breaks-puts-the-operator-first)
   - [No vertical alignment](#no-vertical-alignment)
 - [Files](#files)
+  - [The general comes first, the detail it uses follows](#the-general-comes-first-the-detail-it-uses-follows)
   - [A file's top-level code comes first](#a-files-top-level-code-comes-first)
 - [Types](#types)
   - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
@@ -205,6 +206,85 @@ let affected  = self.reverseClosure(of: changed)
 
 ## Files
 
+### The general comes first, the detail it uses follows
+
+A file reads from the general to the detailed. Its main type, the one its
+public API enters through, comes first; the types it uses follow; the detail,
+often internal or private, comes last. Within a type, and within each group of
+its members, a member comes above the members it calls, so a reader who wants
+to know more reads on down.
+
+Where the member groups would put a detail above the code that uses it, such as
+a nested type or a static helper that only one method or property uses, the
+detail moves into an extension further down the file. Its access stays as it
+was: on each member, or once on the extension when all its members share it.
+Moving code doesn't change its access.
+
+A local function stays above the statements that call it, as Swift requires.
+
+**Why:** a reader opening a file sees what it does first, and dives into how
+only when they choose to, as in a C or C++ file, where the general
+implementation is on top and the `static`, protected or private detail follows.
+Detail that only the file needs gathers at the bottom, where it is out of the
+way.
+
+```swift
+// Example: `Selector.swift`
+public struct Selector {
+    public init(
+        // …
+    ) {
+        // …
+    }
+
+    public func select(changedFiles: [String]) -> Selection {
+        // … calls classify, reverseClosure and testTargetSelections
+    }
+
+    // MARK: Changed files
+
+    func classify(_ files: [String]) -> Changes {
+        // …
+    }
+
+    // … the rest, down to `relative(_:)`, which the methods above call
+
+    public let model: PackageModel
+    // …
+}
+
+public struct SelectorOptions {
+    // …
+}
+
+public struct Selection: Codable, Equatable {
+    // …
+}
+
+extension Selector {
+    /// The changed files, sorted by what they belong to.
+    struct Changes {
+        // …
+    }
+}
+
+// Counter-example: `Output.swift`, before
+extension Selection {
+    /// "`label`: `items`", or nil when there are no items.
+    static func line(_ label: String, listing items: [String]) -> String? {
+        // … a helper, above the public API that uses it
+    }
+
+    public func json() throws -> String {
+        // …
+    }
+
+    // …
+}
+```
+
+**Check:** no `grep` reads what calls what, so this is kept by reading.
+
 ### A file's top-level code comes first
 
 A file with top-level code, such as `main.swift`, starts with it, after its
@@ -275,9 +355,11 @@ groups, in this order: nested types, initializers, methods, properties. Every
 `let` and `var` is a property, computed ones included, so the properties are at
 the bottom. A `typealias` is a nested type, `deinit` an initializer and a
 `subscript` a method, and `static` doesn't change a member's group. An enum's
-`case`s come before all of these. Within a group, members keep their order, so
-the stored properties keep the order a memberwise initializer takes them in.
-A test suite is a type like any other: its fixtures are properties, below its
+`case`s come before all of these. Within a group, members go from the general
+to the detailed, as
+[The general comes first](#the-general-comes-first-the-detail-it-uses-follows)
+says; the stored properties keep the order their initializer takes them in. A
+test suite is a type like any other: its fixtures are properties, below its
 tests.
 
 **Why:** a reader finds a member by what kind it is, without searching, and
@@ -285,28 +367,31 @@ every type has the same shape: what it contains and how it is made come first,
 what it does next, and the values it holds last.
 
 ```swift
-// Example: `Selector`
-public struct Selector {
-    struct Changes {
+// Example: `PackageModel`
+public struct PackageModel: Codable, Equatable {
+    public enum Kind: String, Codable {
         // …
     }
 
-    public init(
-        // …
-    ) {
+    public struct Target: Codable, Equatable {
         // …
     }
 
-    public func select(changedFiles: [String]) -> Selection {
+    public init(root: String, targets: [Target]) {
         // …
     }
 
-    // … the other methods
+    public func normalized() -> PackageModel {
+        // …
+    }
 
-    public let model: PackageModel
-    public let options: SelectorOptions
-    /// Reads a file; injectable for tests.
-    public let readFile: (String) -> SourceFacts?
+    public func target(named name: String) -> Target? {
+        // …
+    }
+
+    /// Absolute path of the package root.
+    public let root: String
+    public let targets: [Target]
 }
 
 // Counter-example: `SelectorOptions`, before

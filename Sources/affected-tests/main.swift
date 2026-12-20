@@ -91,19 +91,6 @@ struct Options {
 }
 
 
-/// Writes `text` and a newline to standard error.
-func printError(_ text: String) {
-    let line = text + "\n"
-    FileHandle.standardError.write(Data(line.utf8))
-}
-
-
-func fail(_ message: String) -> Never {
-    printError("error: \(message)")
-    exit(1)
-}
-
-
 func parse(_ arguments: [String]) -> Options {
     // Collects each option's value, the last one given winning, and the flags
     // given; then builds the options from them.
@@ -208,4 +195,17 @@ func output(of selection: Selection, format: String) throws -> [String] {
     default:
         return selection.swiftTestArguments
     }
+}
+
+
+func fail(_ message: String) -> Never {
+    printError("error: \(message)")
+    exit(1)
+}
+
+
+/// Writes `text` and a newline to standard error.
+func printError(_ text: String) {
+    let line = text + "\n"
+    FileHandle.standardError.write(Data(line.utf8))
 }

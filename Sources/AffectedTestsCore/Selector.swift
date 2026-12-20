@@ -1,83 +1,5 @@
 import Foundation
 
-/// The result of selecting tests for a set of changed files.
-public struct Selection: Codable, Equatable {
-    public struct TestTargetSelection: Codable, Equatable {
-        public init(
-            target: String,
-            moduleName: String,
-            all: Bool,
-            types: [String],
-            functions: [String],
-            reasons: [String]
-        ) {
-            self.target = target
-            self.moduleName = moduleName
-            self.all = all
-            self.types = types
-            self.functions = functions
-            self.reasons = reasons
-        }
-
-        public let target: String
-        public let moduleName: String
-        /// True when every test in the target must run.
-        public let all: Bool
-        /// Top-level types (suites / XCTestCase classes) to run, when `all` is false.
-        public let types: [String]
-        /// Top-level `@Test` functions to run, when `all` is false.
-        public let functions: [String]
-        /// Why this target was selected, one line per reason.
-        public let reasons: [String]
-    }
-
-    public init(
-        runAllReason: String?,
-        changedModules: [String],
-        affectedModules: [String],
-        testTargets: [TestTargetSelection],
-        ignoredFiles: [String]
-    ) {
-        self.runAllReason = runAllReason
-        self.changedModules = changedModules
-        self.affectedModules = affectedModules
-        self.testTargets = testTargets
-        self.ignoredFiles = ignoredFiles
-    }
-
-    /// Set when the whole test suite must run; the reason why.
-    public let runAllReason: String?
-    /// Source (non-test) targets whose code changed.
-    public let changedModules: [String]
-    /// Changed modules plus every target that depends on them, transitively.
-    public let affectedModules: [String]
-    /// Test targets with something to run, sorted by name.
-    public let testTargets: [TestTargetSelection]
-    /// Changed files that belong to no target and were ignored.
-    public let ignoredFiles: [String]
-
-    public var runsNothing: Bool {
-        self.runAllReason == nil && self.testTargets.isEmpty
-    }
-}
-
-
-public struct SelectorOptions {
-    public init(
-        runAllOnUnownedFiles: Bool = false,
-        runAllFiles: [String] = ["Package.swift", "Package.resolved"]
-    ) {
-        self.runAllOnUnownedFiles = runAllOnUnownedFiles
-        self.runAllFiles = runAllFiles
-    }
-
-    /// When true, a changed file that belongs to no target runs everything.
-    public let runAllOnUnownedFiles: Bool
-    /// Files (relative to the package root) whose change always runs everything.
-    public let runAllFiles: [String]
-}
-
-
 /// Selects test files by correlating imports with changed modules.
 ///
 /// 1. Each changed file is mapped to the target whose directory contains it.
@@ -85,81 +7,6 @@ public struct SelectorOptions {
 /// 3. A test file is selected when it imports an affected module, or when it changed itself.
 /// 4. A selected file contributes its top-level types and `@Test` functions to the filter.
 public struct Selector {
-    /// The changed files, sorted by what they belong to.
-    struct Changes {
-        init(
-            runAllReason: String?,
-            sourceTargets: Set<String>,
-            testFiles: [String: [String]],
-            ignoredFiles: [String]
-        ) {
-            self.runAllReason = runAllReason
-            self.sourceTargets = sourceTargets
-            self.testFiles = testFiles
-            self.ignoredFiles = ignoredFiles
-        }
-
-        /// No changed files.
-        init() {
-            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], ignoredFiles: [])
-        }
-
-        /// These changes, where every test must run, for `reason`.
-        func runningAll(because reason: String) -> Self {
-            Self(
-                runAllReason: reason,
-                sourceTargets: self.sourceTargets,
-                testFiles: self.testFiles,
-                ignoredFiles: self.ignoredFiles
-            )
-        }
-
-        /// These changes with a file that belongs to no target, given relative
-        /// to the package root.
-        func ignoring(_ file: String) -> Self {
-            Self(
-                runAllReason: self.runAllReason,
-                sourceTargets: self.sourceTargets,
-                testFiles: self.testFiles,
-                ignoredFiles: self.ignoredFiles + [file]
-            )
-        }
-
-        /// These changes with a changed file of the test target `target`.
-        func adding(_ file: String, toTestTarget target: String) -> Self {
-            let files = self.testFiles[target, default: []] + [file]
-            let testFiles = self.testFiles.merging([target: files]) { _, new in
-                new
-            }
-            return Self(
-                runAllReason: self.runAllReason,
-                sourceTargets: self.sourceTargets,
-                testFiles: testFiles,
-                ignoredFiles: self.ignoredFiles
-            )
-        }
-
-        /// These changes with the source target `target` changed.
-        func adding(sourceTarget target: String) -> Self {
-            let sourceTargets = self.sourceTargets.union([target])
-            return Self(
-                runAllReason: self.runAllReason,
-                sourceTargets: sourceTargets,
-                testFiles: self.testFiles,
-                ignoredFiles: self.ignoredFiles
-            )
-        }
-
-        /// Set when a changed file means every test must run; the reason why.
-        let runAllReason: String?
-        /// Names of the source (non-test) targets with a changed file.
-        let sourceTargets: Set<String>
-        /// The changed files of each test target, by target name.
-        let testFiles: [String: [String]]
-        /// Changed files that belong to no target, relative to the package root.
-        let ignoredFiles: [String]
-    }
-
     /// - Parameter readFile: reads a file; `SourceScanner.scan(fileAt:)` when nil.
     public init(
         model: PackageModel,
@@ -243,6 +90,14 @@ public struct Selector {
         }
     }
 
+    func isVersionedManifest(_ file: String, _ name: String) -> Bool {
+        let relative = self.relative(file)
+        return name == "Package.swift"
+            && relative.hasPrefix("Package@swift-")
+            && relative.hasSuffix(".swift")
+            && !relative.contains("/")
+    }
+
     func owningTarget(of file: String) -> PackageModel.Target? {
         // The target that lists the file as a source, or else the one with the
         // deepest directory that contains it.
@@ -278,22 +133,6 @@ public struct Selector {
             }
         }
         return result
-    }
-
-    func isVersionedManifest(_ file: String, _ name: String) -> Bool {
-        let relative = self.relative(file)
-        return name == "Package.swift"
-            && relative.hasPrefix("Package@swift-")
-            && relative.hasSuffix(".swift")
-            && !relative.contains("/")
-    }
-
-    func relative(_ file: String) -> String {
-        guard Paths.isInside(file, self.model.root), file != self.model.root else {
-            return file
-        }
-        let start = self.model.root.count + 1
-        return String(file.dropFirst(start))
     }
 
     // MARK: Test targets
@@ -376,10 +215,176 @@ public struct Selector {
         return selection.including(facts, from: relative, reason: "imports \(modules)")
     }
 
+    // MARK: Paths
+
+    func relative(_ file: String) -> String {
+        guard Paths.isInside(file, self.model.root), file != self.model.root else {
+            return file
+        }
+        let start = self.model.root.count + 1
+        return String(file.dropFirst(start))
+    }
+
     public let model: PackageModel
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
     public let readFile: (String) -> SourceFacts?
+}
+
+
+public struct SelectorOptions {
+    public init(
+        runAllOnUnownedFiles: Bool = false,
+        runAllFiles: [String] = ["Package.swift", "Package.resolved"]
+    ) {
+        self.runAllOnUnownedFiles = runAllOnUnownedFiles
+        self.runAllFiles = runAllFiles
+    }
+
+    /// When true, a changed file that belongs to no target runs everything.
+    public let runAllOnUnownedFiles: Bool
+    /// Files (relative to the package root) whose change always runs everything.
+    public let runAllFiles: [String]
+}
+
+
+/// The result of selecting tests for a set of changed files.
+public struct Selection: Codable, Equatable {
+    public struct TestTargetSelection: Codable, Equatable {
+        public init(
+            target: String,
+            moduleName: String,
+            all: Bool,
+            types: [String],
+            functions: [String],
+            reasons: [String]
+        ) {
+            self.target = target
+            self.moduleName = moduleName
+            self.all = all
+            self.types = types
+            self.functions = functions
+            self.reasons = reasons
+        }
+
+        public let target: String
+        public let moduleName: String
+        /// True when every test in the target must run.
+        public let all: Bool
+        /// Top-level types (suites / XCTestCase classes) to run, when `all` is false.
+        public let types: [String]
+        /// Top-level `@Test` functions to run, when `all` is false.
+        public let functions: [String]
+        /// Why this target was selected, one line per reason.
+        public let reasons: [String]
+    }
+
+    public init(
+        runAllReason: String?,
+        changedModules: [String],
+        affectedModules: [String],
+        testTargets: [TestTargetSelection],
+        ignoredFiles: [String]
+    ) {
+        self.runAllReason = runAllReason
+        self.changedModules = changedModules
+        self.affectedModules = affectedModules
+        self.testTargets = testTargets
+        self.ignoredFiles = ignoredFiles
+    }
+
+    /// Set when the whole test suite must run; the reason why.
+    public let runAllReason: String?
+    /// Source (non-test) targets whose code changed.
+    public let changedModules: [String]
+    /// Changed modules plus every target that depends on them, transitively.
+    public let affectedModules: [String]
+    /// Test targets with something to run, sorted by name.
+    public let testTargets: [TestTargetSelection]
+    /// Changed files that belong to no target and were ignored.
+    public let ignoredFiles: [String]
+
+    public var runsNothing: Bool {
+        self.runAllReason == nil && self.testTargets.isEmpty
+    }
+}
+
+
+extension Selector {
+    /// The changed files, sorted by what they belong to.
+    struct Changes {
+        init(
+            runAllReason: String?,
+            sourceTargets: Set<String>,
+            testFiles: [String: [String]],
+            ignoredFiles: [String]
+        ) {
+            self.runAllReason = runAllReason
+            self.sourceTargets = sourceTargets
+            self.testFiles = testFiles
+            self.ignoredFiles = ignoredFiles
+        }
+
+        /// No changed files.
+        init() {
+            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], ignoredFiles: [])
+        }
+
+        /// These changes, where every test must run, for `reason`.
+        func runningAll(because reason: String) -> Self {
+            Self(
+                runAllReason: reason,
+                sourceTargets: self.sourceTargets,
+                testFiles: self.testFiles,
+                ignoredFiles: self.ignoredFiles
+            )
+        }
+
+        /// These changes with a file that belongs to no target, given relative
+        /// to the package root.
+        func ignoring(_ file: String) -> Self {
+            Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets,
+                testFiles: self.testFiles,
+                ignoredFiles: self.ignoredFiles + [file]
+            )
+        }
+
+        /// These changes with a changed file of the test target `target`.
+        func adding(_ file: String, toTestTarget target: String) -> Self {
+            let files = self.testFiles[target, default: []] + [file]
+            let testFiles = self.testFiles.merging([target: files]) { _, new in
+                new
+            }
+            return Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets,
+                testFiles: testFiles,
+                ignoredFiles: self.ignoredFiles
+            )
+        }
+
+        /// These changes with the source target `target` changed.
+        func adding(sourceTarget target: String) -> Self {
+            let sourceTargets = self.sourceTargets.union([target])
+            return Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: sourceTargets,
+                testFiles: self.testFiles,
+                ignoredFiles: self.ignoredFiles
+            )
+        }
+
+        /// Set when a changed file means every test must run; the reason why.
+        let runAllReason: String?
+        /// Names of the source (non-test) targets with a changed file.
+        let sourceTargets: Set<String>
+        /// The changed files of each test target, by target name.
+        let testFiles: [String: [String]]
+        /// Changed files that belong to no target, relative to the package root.
+        let ignoredFiles: [String]
+    }
 }
 
 
@@ -395,18 +400,6 @@ extension Selection.TestTargetSelection {
             target: self.target,
             moduleName: self.moduleName,
             all: self.all,
-            types: self.types,
-            functions: self.functions,
-            reasons: self.reasons + [reason]
-        )
-    }
-
-    /// This selection running every test in the target, for `reason`.
-    func runningAll(because reason: String) -> Self {
-        Self(
-            target: self.target,
-            moduleName: self.moduleName,
-            all: true,
             types: self.types,
             functions: self.functions,
             reasons: self.reasons + [reason]
@@ -432,6 +425,18 @@ extension Selection.TestTargetSelection {
             types: self.types + types,
             functions: self.functions + functions,
             reasons: self.reasons + ["\(file): \(reason)"]
+        )
+    }
+
+    /// This selection running every test in the target, for `reason`.
+    func runningAll(because reason: String) -> Self {
+        Self(
+            target: self.target,
+            moduleName: self.moduleName,
+            all: true,
+            types: self.types,
+            functions: self.functions,
+            reasons: self.reasons + [reason]
         )
     }
 

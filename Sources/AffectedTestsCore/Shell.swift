@@ -1,68 +1,5 @@
 import Foundation
 
-public struct ShellError: Error, CustomStringConvertible {
-    init(arguments: [String], output: Shell.Output) {
-        self.command = arguments.joined(separator: " ")
-        self.status = output.status
-        self.stderr = String(decoding: output.stderr, as: UTF8.self)
-    }
-
-    public let command: String
-    public let status: Int32
-    public let stderr: String
-
-    public var description: String {
-        let message = self.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "`\(self.command)` failed (exit \(self.status)): \(message)"
-    }
-}
-
-
-enum Shell {
-    /// What a finished program left behind.
-    struct Output {
-        init(status: Int32, stdout: Data, stderr: Data) {
-            self.status = status
-            self.stdout = stdout
-            self.stderr = stderr
-        }
-
-        let status: Int32
-        let stdout: Data
-        let stderr: Data
-    }
-
-    /// Runs a program found on PATH and returns its standard output.
-    static func run(_ arguments: [String], in directory: String) throws -> String {
-        let output = try Self.execute(arguments, in: directory)
-        guard output.status == 0 else {
-            throw ShellError(arguments: arguments, output: output)
-        }
-        return String(decoding: output.stdout, as: UTF8.self)
-    }
-
-    /// Runs a program found on PATH to its end, and returns its exit status
-    /// and output.
-    static func execute(_ arguments: [String], in directory: String) throws -> Output {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        let out = Pipe()
-        let err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        try process.run()
-        // Reads both pipes before waiting for the program to end.
-        // - A program blocks when a pipe it writes to is full.
-        let stdout = out.fileHandleForReading.readDataToEndOfFile()
-        let stderr = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return Output(status: process.terminationStatus, stdout: stdout, stderr: stderr)
-    }
-}
-
-
 public enum Git {
     /// Files changed between the merge base of `base` and HEAD, optionally plus
     /// uncommitted and untracked files. Returns absolute paths.
@@ -101,5 +38,71 @@ extension PackageModel {
         let start = json.firstIndex(of: "{") ?? json.startIndex
         let data = Data(json[start...].utf8)
         return try PackageModel(describeJSON: data)
+    }
+}
+
+
+enum Shell {
+    /// Runs a program found on PATH and returns its standard output.
+    static func run(_ arguments: [String], in directory: String) throws -> String {
+        let output = try Self.execute(arguments, in: directory)
+        guard output.status == 0 else {
+            throw ShellError(arguments: arguments, output: output)
+        }
+        return String(decoding: output.stdout, as: UTF8.self)
+    }
+
+    /// Runs a program found on PATH to its end, and returns its exit status
+    /// and output.
+    static func execute(_ arguments: [String], in directory: String) throws -> Output {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = arguments
+        process.currentDirectoryURL = URL(fileURLWithPath: directory)
+        let out = Pipe()
+        let err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        // Reads both pipes before waiting for the program to end.
+        // - A program blocks when a pipe it writes to is full.
+        let stdout = out.fileHandleForReading.readDataToEndOfFile()
+        let stderr = err.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return Output(status: process.terminationStatus, stdout: stdout, stderr: stderr)
+    }
+}
+
+
+extension Shell {
+    /// What a finished program left behind.
+    struct Output {
+        init(status: Int32, stdout: Data, stderr: Data) {
+            self.status = status
+            self.stdout = stdout
+            self.stderr = stderr
+        }
+
+        let status: Int32
+        let stdout: Data
+        let stderr: Data
+    }
+}
+
+
+public struct ShellError: Error, CustomStringConvertible {
+    init(arguments: [String], output: Shell.Output) {
+        self.command = arguments.joined(separator: " ")
+        self.status = output.status
+        self.stderr = String(decoding: output.stderr, as: UTF8.self)
+    }
+
+    public let command: String
+    public let status: Int32
+    public let stderr: String
+
+    public var description: String {
+        let message = self.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "`\(self.command)` failed (exit \(self.status)): \(message)"
     }
 }

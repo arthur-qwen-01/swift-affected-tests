@@ -1,15 +1,6 @@
 import Foundation
 
 extension Selection {
-    /// "`label`: `items`", or nil when there are no items.
-    static func line(_ label: String, listing items: [String]) -> String? {
-        guard !items.isEmpty else {
-            return nil
-        }
-        let list = items.joined(separator: ", ")
-        return "\(label): \(list)"
-    }
-
     public func json() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -29,6 +20,18 @@ extension Selection {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Arguments to pass to `swift test`, one per element.
+    /// Empty means "run everything"; `--skip .*` means "run nothing".
+    public var swiftTestArguments: [String] {
+        guard self.runAllReason == nil else {
+            return []
+        }
+        guard let regex = self.filterRegex else {
+            return ["--skip", ".*"]
+        }
+        return ["--filter", regex]
+    }
+
     /// A regular expression for `swift test --filter`, or nil when everything
     /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
     ///
@@ -40,18 +43,6 @@ extension Selection {
         }
         let alternatives = self.testTargets.flatMap(\.filterAlternatives)
         return alternatives.joined(separator: "|")
-    }
-
-    /// Arguments to pass to `swift test`, one per element.
-    /// Empty means "run everything"; `--skip .*` means "run nothing".
-    public var swiftTestArguments: [String] {
-        guard self.runAllReason == nil else {
-            return []
-        }
-        guard let regex = self.filterRegex else {
-            return ["--skip", ".*"]
-        }
-        return ["--filter", regex]
     }
 
     /// A human-readable explanation.
@@ -76,6 +67,18 @@ extension Selection {
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
+}
+
+
+extension Selection {
+    /// "`label`: `items`", or nil when there are no items.
+    static func line(_ label: String, listing items: [String]) -> String? {
+        guard !items.isEmpty else {
+            return nil
+        }
+        let list = items.joined(separator: ", ")
+        return "\(label): \(list)"
+    }
 
     /// The line that lists the ignored files, up to ten of them, or nil when
     /// there are none.
@@ -92,16 +95,6 @@ extension Selection {
 
 
 extension Selection.TestTargetSelection {
-    /// `names` escaped for a regex and joined by `|`, or nil when there are
-    /// none.
-    static func alternation(of names: [String]) -> String? {
-        guard !names.isEmpty else {
-            return nil
-        }
-        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
-        return escaped.joined(separator: "|")
-    }
-
     /// The alternatives of the filter regex that select this target's tests.
     var filterAlternatives: [String] {
         let module = NSRegularExpression.escapedPattern(for: self.moduleName)
@@ -128,6 +121,19 @@ extension Selection.TestTargetSelection {
             "  - \(reason)"
         }
         return ["\(self.target): \(runs)"] + reasons
+    }
+}
+
+
+extension Selection.TestTargetSelection {
+    /// `names` escaped for a regex and joined by `|`, or nil when there are
+    /// none.
+    static func alternation(of names: [String]) -> String? {
+        guard !names.isEmpty else {
+            return nil
+        }
+        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
+        return escaped.joined(separator: "|")
     }
 }
 

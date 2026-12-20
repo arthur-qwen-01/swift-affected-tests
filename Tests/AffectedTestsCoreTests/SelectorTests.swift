@@ -9,13 +9,6 @@ import Testing
 ///   FeatureTests  FeatureTests.swift imports Feature, OtherTests.swift imports Other,
 ///                 Fixtures.swift is a helper, Resources/sample.json is a fixture
 @Suite struct SelectorTests {
-    func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
-        let selector = Selector(model: Self.model, options: options) { path in
-            Self.files[path].map(SourceScanner.scan)
-        }
-        return selector.select(changedFiles: changed)
-    }
-
     @Test func leafModuleChangeSelectsOnlyItsImporters() {
         let s = self.select(["/pkg/Sources/Other/Other.swift"])
         #expect(s.affectedModules == ["Other"])
@@ -97,6 +90,13 @@ import Testing
         let selector = Selector(model: PackageModel(root: directory.path, targets: targets))
         let selection = selector.select(changedFiles: [source])
         #expect(selection.filterRegex == #"^CoreTests\.(?:core)\("#)
+    }
+
+    func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
+        let selector = Selector(model: Self.model, options: options) { path in
+            Self.files[path].map(SourceScanner.scan)
+        }
+        return selector.select(changedFiles: changed)
     }
 
     static let root = "/pkg"

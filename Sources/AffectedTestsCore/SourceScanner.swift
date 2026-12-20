@@ -1,31 +1,5 @@
 import Foundation
 
-/// What a lightweight, syntax-only scan of one Swift file finds.
-public struct SourceFacts: Equatable {
-    public init(
-        imports: Set<String>,
-        topLevelTypes: [String],
-        freeTestFunctions: [String],
-        declaresTests: Bool
-    ) {
-        self.imports = imports
-        self.topLevelTypes = topLevelTypes
-        self.freeTestFunctions = freeTestFunctions
-        self.declaresTests = declaresTests
-    }
-
-    /// Modules named in `import` statements (including `@testable import`).
-    public let imports: Set<String>
-    /// Names of top-level types declared or extended in the file
-    /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
-    public let topLevelTypes: [String]
-    /// Names of top-level functions marked `@Test` (Swift Testing free functions).
-    public let freeTestFunctions: [String]
-    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
-    public let declaresTests: Bool
-}
-
-
 /// A tolerant, regex-free scanner. It does not parse Swift: it removes comments and
 /// string literals, then looks at tokens and brace depth. Good enough to correlate
 /// imports and top-level test containers; not a compiler.
@@ -41,6 +15,66 @@ public enum SourceScanner {
         }
         let source = String(decoding: data, as: UTF8.self)
         return Self.scan(source)
+    }
+
+    // MARK: Declarations
+
+    /// The facts of code whose comments and strings are stripped: its
+    /// imports, and the top-level types and tests it declares.
+    static func facts(inCode code: String) -> SourceFacts {
+        let tokens = Self.tokenize(code)
+        // Each token with the one after it; the last with an empty string.
+        let nextTokens = Array(tokens.dropFirst()) + [""]
+        var topLevelTypes: [String] = []
+        var freeTestFunctions: [String] = []
+        var declaresTests = false
+        var depth = 0
+        var pendingTestAttribute = false
+        for (token, next) in zip(tokens, nextTokens) {
+            switch token {
+            case "{":
+                depth += 1
+            case "}":
+                depth = max(0, depth - 1)
+            case "@" where next == "Test" && depth == 0:
+                declaresTests = true
+                pendingTestAttribute = true
+            case "@" where next == "Test" || next == "Suite":
+                declaresTests = true
+            case "XCTestCase":
+                declaresTests = true
+            case "func" where depth == 0 && pendingTestAttribute:
+                // A free function marked `@Test`.
+                Self.appendNew(next, to: &freeTestFunctions)
+                pendingTestAttribute = false
+            case "func" where next.hasPrefix("test"):
+                declaresTests = true
+            case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
+                // A top-level type or extension.
+                // - `class func` and `class var` can't occur at depth 0.
+                Self.appendNew(next, to: &topLevelTypes)
+                pendingTestAttribute = false
+            case _ where depth == 0 && Self.typeKeywords.contains(token):
+                // Two type keywords in a row, which name no type.
+                pendingTestAttribute = false
+            default:
+                break
+            }
+        }
+        return SourceFacts(
+            imports: Self.imports(in: code),
+            topLevelTypes: topLevelTypes,
+            freeTestFunctions: freeTestFunctions,
+            declaresTests: declaresTests
+        )
+    }
+
+    /// Appends `name` to `names` when it is an identifier not yet there.
+    static func appendNew(_ name: String, to names: inout [String]) {
+        guard Self.isIdentifier(name), !names.contains(name) else {
+            return
+        }
+        names.append(name)
     }
 
     // MARK: Imports
@@ -104,66 +138,6 @@ public enum SourceScanner {
             return tokens
         }
         return tokens.dropFirst()
-    }
-
-    // MARK: Declarations
-
-    /// The facts of code whose comments and strings are stripped: its
-    /// imports, and the top-level types and tests it declares.
-    static func facts(inCode code: String) -> SourceFacts {
-        let tokens = Self.tokenize(code)
-        // Each token with the one after it; the last with an empty string.
-        let nextTokens = Array(tokens.dropFirst()) + [""]
-        var topLevelTypes: [String] = []
-        var freeTestFunctions: [String] = []
-        var declaresTests = false
-        var depth = 0
-        var pendingTestAttribute = false
-        for (token, next) in zip(tokens, nextTokens) {
-            switch token {
-            case "{":
-                depth += 1
-            case "}":
-                depth = max(0, depth - 1)
-            case "@" where next == "Test" && depth == 0:
-                declaresTests = true
-                pendingTestAttribute = true
-            case "@" where next == "Test" || next == "Suite":
-                declaresTests = true
-            case "XCTestCase":
-                declaresTests = true
-            case "func" where depth == 0 && pendingTestAttribute:
-                // A free function marked `@Test`.
-                Self.appendNew(next, to: &freeTestFunctions)
-                pendingTestAttribute = false
-            case "func" where next.hasPrefix("test"):
-                declaresTests = true
-            case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
-                // A top-level type or extension.
-                // - `class func` and `class var` can't occur at depth 0.
-                Self.appendNew(next, to: &topLevelTypes)
-                pendingTestAttribute = false
-            case _ where depth == 0 && Self.typeKeywords.contains(token):
-                // Two type keywords in a row, which name no type.
-                pendingTestAttribute = false
-            default:
-                break
-            }
-        }
-        return SourceFacts(
-            imports: Self.imports(in: code),
-            topLevelTypes: topLevelTypes,
-            freeTestFunctions: freeTestFunctions,
-            declaresTests: declaresTests
-        )
-    }
-
-    /// Appends `name` to `names` when it is an identifier not yet there.
-    static func appendNew(_ name: String, to names: inout [String]) {
-        guard Self.isIdentifier(name), !names.contains(name) else {
-            return
-        }
-        names.append(name)
     }
 
     // MARK: Lexing helpers
@@ -357,4 +331,30 @@ public enum SourceScanner {
     private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
 
     private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
+}
+
+
+/// What a lightweight, syntax-only scan of one Swift file finds.
+public struct SourceFacts: Equatable {
+    public init(
+        imports: Set<String>,
+        topLevelTypes: [String],
+        freeTestFunctions: [String],
+        declaresTests: Bool
+    ) {
+        self.imports = imports
+        self.topLevelTypes = topLevelTypes
+        self.freeTestFunctions = freeTestFunctions
+        self.declaresTests = declaresTests
+    }
+
+    /// Modules named in `import` statements (including `@testable import`).
+    public let imports: Set<String>
+    /// Names of top-level types declared or extended in the file
+    /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
+    public let topLevelTypes: [String]
+    /// Names of top-level functions marked `@Test` (Swift Testing free functions).
+    public let freeTestFunctions: [String]
+    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
+    public let declaresTests: Bool
 }

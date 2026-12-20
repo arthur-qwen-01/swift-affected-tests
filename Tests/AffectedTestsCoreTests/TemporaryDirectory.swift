@@ -12,11 +12,6 @@ struct TemporaryDirectory {
         self.path = resolved.path
     }
 
-    /// The absolute path of `relative` in this directory.
-    func path(of relative: String) -> String {
-        self.path + "/" + relative
-    }
-
     /// Writes `contents` to `relative`, creating the directories it needs, and
     /// returns its absolute path.
     @discardableResult
@@ -27,6 +22,11 @@ struct TemporaryDirectory {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data(contents.utf8).write(to: url)
         return path
+    }
+
+    /// The absolute path of `relative` in this directory.
+    func path(of relative: String) -> String {
+        self.path + "/" + relative
     }
 
     /// Removes the directory and everything in it.

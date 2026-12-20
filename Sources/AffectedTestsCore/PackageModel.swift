@@ -74,20 +74,6 @@ public struct PackageModel: Codable, Equatable {
 // MARK: - `swift package describe --type json`
 
 extension PackageModel {
-    private struct Describe: Decodable {
-        struct Target: Decodable {
-            let name: String
-            let c99name: String?
-            let type: String
-            let path: String
-            let sources: [String]?
-            let target_dependencies: [String]?
-        }
-
-        let path: String
-        let targets: [Target]
-    }
-
     /// Builds a model from the output of `swift package describe --type json`.
     public init(describeJSON data: Data) throws {
         let describe = try JSONDecoder().decode(Describe.self, from: data)
@@ -109,6 +95,23 @@ extension PackageModel {
                 dependencies: target.target_dependencies ?? []
             )
         }
+    }
+}
+
+
+extension PackageModel {
+    private struct Describe: Decodable {
+        struct Target: Decodable {
+            let name: String
+            let c99name: String?
+            let type: String
+            let path: String
+            let sources: [String]?
+            let target_dependencies: [String]?
+        }
+
+        let path: String
+        let targets: [Target]
     }
 }
 
@@ -138,19 +141,19 @@ extension PackageModel.Kind {
 // MARK: - Paths
 
 enum Paths {
+    /// `relative` joined to `base` and normalized; an absolute `relative` is
+    /// only normalized.
+    static func resolve(_ relative: String, against base: String) -> String {
+        let joined = Self.join(base, relative)
+        return Self.normalize(joined)
+    }
+
     static func join(_ base: String, _ relative: String) -> String {
         guard !relative.hasPrefix("/") else {
             return relative
         }
         let separator = base.hasSuffix("/") ? "" : "/"
         return base + separator + relative
-    }
-
-    /// `relative` joined to `base` and normalized; an absolute `relative` is
-    /// only normalized.
-    static func resolve(_ relative: String, against base: String) -> String {
-        let joined = Self.join(base, relative)
-        return Self.normalize(joined)
     }
 
     /// Standardises a path and resolves symlinks, so that paths from git and
