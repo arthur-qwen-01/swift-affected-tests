@@ -65,6 +65,9 @@ with Swift 6.2, with Homebrew's `git` and with Apple's `/usr/bin/git`.
 SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
 ends with. So `--format regex`'s exit status 3, "no tests are affected", comes
 out of the plugin as 1, like an error (measured with Swift 6.2.4 on Linux).
+Through the plugin, use `--format args` (the default) or `--format json`
+instead: both say on standard output whether to run all tests, some or none,
+and exit 0 in all three cases, so exit 1 means an error and nothing else.
 
 SwiftPM shows everything a plugin writes on its own standard output, and only
 the plugin's diagnostics on standard error. So the plugin reports the tool's
@@ -94,27 +97,40 @@ The default output (`--format args`) is one `swift test` argument per line:
 | `--filter` + regex | run the selected tests |
 | `--skip` + `.*` | nothing affected, run no tests |
 
-Read it into an array so the regex is not word-split or glob-expanded:
+Write it to a file first and stop on an error, then read it into an array so
+that the regex is not word-split and `.*` is not glob-expanded:
 
 ```sh
-mapfile -t args < <(swift package affected-tests --base origin/main)   # bash 4+
+swift package affected-tests --base origin/main > affected.txt || exit 1
+mapfile -t args < affected.txt   # bash 4+
 swift test "${args[@]}"
 ```
 
 On macOS's default bash 3.2, or in zsh:
 
 ```sh
-args=(); while IFS= read -r line; do args+=("$line"); done < <(swift package affected-tests --base origin/main)
+swift package affected-tests --base origin/main > affected.txt || exit 1
+args=(); while IFS= read -r line; do args+=("$line"); done < affected.txt
 swift test "${args[@]}"
 ```
+
+Don't read it straight from a process substitution, `< <(swift package
+affected-tests …)`: the shell drops its exit status, so an error reads as empty
+output, which means "run all tests". And don't pass it unquoted: the shell
+expands `--skip .*` into the names of the hidden files in the directory, and
+`swift test` fails. Both measured through the plugin with Swift 6.2.4 on Linux,
+where `--skip .*` ran no tests and exited 0.
 
 Other formats:
 
 - `--format regex`: just the regex; prints nothing and exits **3** when no tests are affected,
   prints nothing and exits 0 when everything must run. Through the plugin, SwiftPM turns the 3
-  into **1**, the status of any error, and prints `error: no affected tests`; run the tool
-  directly where a script needs to tell the two apart.
-- `--format json`: the full selection, with reasons per test target.
+  into **1**, the status of any error, and prints `error: no affected tests`; where a script
+  needs to tell the two apart, use `--format args` or `--format json`, or run the tool directly.
+- `--format json`: the full selection, with reasons per test target. A `runAllReason`, which is left
+  out otherwise, means run all tests; else a `filter` means run those, and `"filter": null`
+  means run none.
+  `swiftTestArguments` holds what `--format args` prints.
 - `--format explain` / `--explain`: a human-readable explanation (`--explain` writes it to stderr).
 
 ### Other inputs
