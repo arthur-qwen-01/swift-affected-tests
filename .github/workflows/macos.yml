@@ -5,8 +5,9 @@
 #
 # It runs on pull requests only, as the Maintainer decided; Linux checks every
 # push. A pull request that touches only documentation is not built or tested:
-# Scripts/ci-changes.sh says which files count. The job then still reports, so
-# the check main's ruleset requires passes. Item 21 of TODOs-Archive.md.
+# Scripts/ci-changes.sh decides, with the list in Scripts/ci-documentation.md.
+# The job then still reports, so the check main's ruleset requires passes.
+# Item 21 of TODOs-Archive.md.
 name: macOS
 
 on:

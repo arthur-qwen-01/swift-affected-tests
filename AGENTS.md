@@ -157,11 +157,13 @@ runs yet, which is where a new test starts. `--help` says the rest.
   `Linux` and `macOS` are green, which main's ruleset can require; each run's
   summary shows its coverage table.
 - **A change that touches only documentation is not built or tested** in CI.
-  `Scripts/ci-changes.sh` decides: documentation is Markdown, `LICENSE` and
-  `Docs/`, but nothing under `Scripts/` or `.github/`. The jobs still run and
-  report, so the required checks pass, and the rows check runs on every
-  change. A pull request compares with main, a push to another branch with
-  where it left main. The checks after a merge (below) still run in full.
+  `Scripts/ci-documentation.md` lists what counts as documentation, as
+  regular expressions with a reason each, and `Scripts/ci-changes.sh` reads
+  it. The jobs still run and report, so the required checks pass, and the
+  rows check runs on every change. A pull request compares with main, a push
+  to another branch with where it left main. A pattern is proposed to the
+  Maintainer and accepted one at a time, like a coverage exclusion. The
+  checks after a merge (below) still run in full.
 - **The `badges` branch holds only `coverage-linux.json`**, the README's
   coverage badge. After each push to main, the Linux workflow's second job
   commits it there with `Scripts/publish-badge.sh`; it is the only job whose

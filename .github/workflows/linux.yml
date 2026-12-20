@@ -10,9 +10,9 @@
 # for each other.
 #
 # A change that touches only documentation is not built or tested, and the
-# rows are still checked: Scripts/ci-changes.sh says which files count. The
-# job then still reports, so the check main's ruleset requires passes. Item 21
-# of TODOs-Archive.md.
+# rows are still checked: Scripts/ci-changes.sh decides, with the list in
+# Scripts/ci-documentation.md. The job then still reports, so the check main's
+# ruleset requires passes. Item 21 of TODOs-Archive.md.
 #
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
