@@ -24,16 +24,16 @@ public struct PackageModel: Codable, Equatable {
         }
 
         /// Target name as written in Package.swift.
-        public var name: String
+        public let name: String
         /// Module name (c99name), as used in `import` and in test identifiers.
-        public var moduleName: String
-        public var kind: Kind
+        public let moduleName: String
+        public let kind: Kind
         /// Absolute path of the target directory.
-        public var directory: String
+        public let directory: String
         /// Absolute paths of the target's source files.
-        public var sources: [String]
+        public let sources: [String]
         /// Names of targets in this package that this target depends on.
-        public var dependencies: [String]
+        public let dependencies: [String]
     }
 
     public init(root: String, targets: [Target]) {
@@ -44,10 +44,16 @@ public struct PackageModel: Codable, Equatable {
     /// The same model with every path standardised and symlinks resolved.
     public func normalized() -> PackageModel {
         let targets = self.targets.map { target in
-            var target = target
-            target.directory = Paths.normalize(target.directory)
-            target.sources = target.sources.map(Paths.normalize)
-            return target
+            let directory = Paths.normalize(target.directory)
+            let sources = target.sources.map(Paths.normalize)
+            return Target(
+                name: target.name,
+                moduleName: target.moduleName,
+                kind: target.kind,
+                directory: directory,
+                sources: sources,
+                dependencies: target.dependencies
+            )
         }
         let root = Paths.normalize(self.root)
         return PackageModel(root: root, targets: targets)
@@ -60,8 +66,8 @@ public struct PackageModel: Codable, Equatable {
     }
 
     /// Absolute path of the package root.
-    public var root: String
-    public var targets: [Target]
+    public let root: String
+    public let targets: [Target]
 }
 
 
@@ -70,16 +76,16 @@ public struct PackageModel: Codable, Equatable {
 extension PackageModel {
     private struct Describe: Decodable {
         struct Target: Decodable {
-            var name: String
-            var c99name: String?
-            var type: String
-            var path: String
-            var sources: [String]?
-            var target_dependencies: [String]?
+            let name: String
+            let c99name: String?
+            let type: String
+            let path: String
+            let sources: [String]?
+            let target_dependencies: [String]?
         }
 
-        var path: String
-        var targets: [Target]
+        let path: String
+        let targets: [Target]
     }
 
     /// Builds a model from the output of `swift package describe --type json`.

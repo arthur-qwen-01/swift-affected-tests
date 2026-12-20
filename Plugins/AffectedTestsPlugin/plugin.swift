@@ -13,7 +13,7 @@ struct AffectedTestsPlugin: CommandPlugin {
             self.status = status
         }
 
-        var status: Int32
+        let status: Int32
 
         var description: String {
             if self.status == 3 {

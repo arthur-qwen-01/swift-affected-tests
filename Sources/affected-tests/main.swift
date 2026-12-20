@@ -34,14 +34,34 @@ EXIT CODES
 
 
 struct Options {
-    var base: String?
-    var includeUncommitted = false
-    var changedFilesPath: String?
-    var packagePath = FileManager.default.currentDirectoryPath
-    var modelPath: String?
-    var runAllOnUnowned = false
-    var format = "args"
-    var explain = false
+    init(
+        base: String?,
+        includeUncommitted: Bool,
+        changedFilesPath: String?,
+        packagePath: String,
+        modelPath: String?,
+        runAllOnUnowned: Bool,
+        format: String,
+        explain: Bool
+    ) {
+        self.base = base
+        self.includeUncommitted = includeUncommitted
+        self.changedFilesPath = changedFilesPath
+        self.packagePath = packagePath
+        self.modelPath = modelPath
+        self.runAllOnUnowned = runAllOnUnowned
+        self.format = format
+        self.explain = explain
+    }
+
+    let base: String?
+    let includeUncommitted: Bool
+    let changedFilesPath: String?
+    let packagePath: String
+    let modelPath: String?
+    let runAllOnUnowned: Bool
+    let format: String
+    let explain: Bool
 }
 
 
@@ -59,7 +79,10 @@ func fail(_ message: String) -> Never {
 
 
 func parse(_ arguments: [String]) -> Options {
-    var options = Options()
+    // Collects each option's value, the last one given winning, and the flags
+    // given; then builds the options from them.
+    var values: [String: String] = [:]
+    var flags: Set<String> = []
     var iterator = arguments.makeIterator()
 
     func value(_ flag: String) -> String {
@@ -71,22 +94,12 @@ func parse(_ arguments: [String]) -> Options {
 
     while let argument = iterator.next() {
         switch argument {
-        case "--base":
-            options.base = value(argument)
-        case "--include-uncommitted":
-            options.includeUncommitted = true
-        case "--changed-files":
-            options.changedFilesPath = value(argument)
-        case "--package-path":
-            options.packagePath = value(argument)
-        case "--model":
-            options.modelPath = value(argument)
-        case "--run-all-on-unowned":
-            options.runAllOnUnowned = true
+        case "--base", "--changed-files", "--package-path", "--model":
+            values[argument] = value(argument)
         case "--format":
-            options.format = format(value(argument))
-        case "--explain":
-            options.explain = true
+            values[argument] = format(value(argument))
+        case "--include-uncommitted", "--run-all-on-unowned", "--explain":
+            flags.insert(argument)
         case "-h", "--help":
             print(usage)
             exit(0)
@@ -94,7 +107,16 @@ func parse(_ arguments: [String]) -> Options {
             fail("unknown argument \(argument)\n\n\(usage)")
         }
     }
-    return options
+    return Options(
+        base: values["--base"],
+        includeUncommitted: flags.contains("--include-uncommitted"),
+        changedFilesPath: values["--changed-files"],
+        packagePath: values["--package-path"] ?? FileManager.default.currentDirectoryPath,
+        modelPath: values["--model"],
+        runAllOnUnowned: flags.contains("--run-all-on-unowned"),
+        format: values["--format"] ?? "args",
+        explain: flags.contains("--explain")
+    )
 }
 
 
@@ -170,8 +192,7 @@ let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.
 do {
     let model = try loadModel(options, packagePath: packagePath)
     let changed = try changedFiles(options, packagePath: packagePath, model: model)
-    var selectorOptions = SelectorOptions()
-    selectorOptions.runAllOnUnownedFiles = options.runAllOnUnowned
+    let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
     let selector = Selector(model: model, options: selectorOptions)
     let selection = selector.select(changedFiles: changed)
     if options.explain {

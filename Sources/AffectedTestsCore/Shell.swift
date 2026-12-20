@@ -7,9 +7,9 @@ public struct ShellError: Error, CustomStringConvertible {
         self.stderr = String(decoding: output.stderr, as: UTF8.self)
     }
 
-    public var command: String
-    public var status: Int32
-    public var stderr: String
+    public let command: String
+    public let status: Int32
+    public let stderr: String
 
     public var description: String {
         let message = self.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,9 +21,15 @@ public struct ShellError: Error, CustomStringConvertible {
 enum Shell {
     /// What a finished program left behind.
     struct Output {
-        var status: Int32
-        var stdout: Data
-        var stderr: Data
+        init(status: Int32, stdout: Data, stderr: Data) {
+            self.status = status
+            self.stdout = stdout
+            self.stderr = stderr
+        }
+
+        let status: Int32
+        let stdout: Data
+        let stderr: Data
     }
 
     /// Runs a program found on PATH and returns its standard output.

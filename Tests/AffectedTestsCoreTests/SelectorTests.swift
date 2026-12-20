@@ -61,8 +61,7 @@ import Testing
     }
 
     @Test func unownedFilesCanRunEverything() {
-        var options = SelectorOptions()
-        options.runAllOnUnownedFiles = true
+        let options = SelectorOptions(runAllOnUnownedFiles: true)
         #expect(self.select(["/pkg/README.md"], options: options).runAllReason != nil)
     }
 

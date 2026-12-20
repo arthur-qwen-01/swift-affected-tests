@@ -2,17 +2,27 @@ import Foundation
 
 /// What a lightweight, syntax-only scan of one Swift file finds.
 public struct SourceFacts: Equatable {
-    public init() {}
+    public init(
+        imports: Set<String>,
+        topLevelTypes: [String],
+        freeTestFunctions: [String],
+        declaresTests: Bool
+    ) {
+        self.imports = imports
+        self.topLevelTypes = topLevelTypes
+        self.freeTestFunctions = freeTestFunctions
+        self.declaresTests = declaresTests
+    }
 
     /// Modules named in `import` statements (including `@testable import`).
-    public var imports: Set<String> = []
+    public let imports: Set<String>
     /// Names of top-level types declared or extended in the file
     /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
-    public var topLevelTypes: [String] = []
+    public let topLevelTypes: [String]
     /// Names of top-level functions marked `@Test` (Swift Testing free functions).
-    public var freeTestFunctions: [String] = []
+    public let freeTestFunctions: [String]
     /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
-    public var declaresTests = false
+    public let declaresTests: Bool
 }
 
 
@@ -22,10 +32,7 @@ public struct SourceFacts: Equatable {
 public enum SourceScanner {
     public static func scan(_ source: String) -> SourceFacts {
         let code = Self.stripCommentsAndStrings(source)
-        var facts = SourceFacts()
-        facts.imports = Self.imports(in: code)
-        Self.scanDeclarations(code, into: &facts)
-        return facts
+        return Self.facts(inCode: code)
     }
 
     public static func scan(fileAt path: String) -> SourceFacts? {
@@ -101,10 +108,15 @@ public enum SourceScanner {
 
     // MARK: Declarations
 
-    static func scanDeclarations(_ code: String, into facts: inout SourceFacts) {
+    /// The facts of code whose comments and strings are stripped: its
+    /// imports, and the top-level types and tests it declares.
+    static func facts(inCode code: String) -> SourceFacts {
         let tokens = Self.tokenize(code)
         // Each token with the one after it; the last with an empty string.
         let nextTokens = Array(tokens.dropFirst()) + [""]
+        var topLevelTypes: [String] = []
+        var freeTestFunctions: [String] = []
+        var declaresTests = false
         var depth = 0
         var pendingTestAttribute = false
         for (token, next) in zip(tokens, nextTokens) {
@@ -114,22 +126,22 @@ public enum SourceScanner {
             case "}":
                 depth = max(0, depth - 1)
             case "@" where next == "Test" && depth == 0:
-                facts.declaresTests = true
+                declaresTests = true
                 pendingTestAttribute = true
             case "@" where next == "Test" || next == "Suite":
-                facts.declaresTests = true
+                declaresTests = true
             case "XCTestCase":
-                facts.declaresTests = true
+                declaresTests = true
             case "func" where depth == 0 && pendingTestAttribute:
                 // A free function marked `@Test`.
-                Self.appendNew(next, to: &facts.freeTestFunctions)
+                Self.appendNew(next, to: &freeTestFunctions)
                 pendingTestAttribute = false
             case "func" where next.hasPrefix("test"):
-                facts.declaresTests = true
+                declaresTests = true
             case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
                 // A top-level type or extension.
                 // - `class func` and `class var` can't occur at depth 0.
-                Self.appendNew(next, to: &facts.topLevelTypes)
+                Self.appendNew(next, to: &topLevelTypes)
                 pendingTestAttribute = false
             case _ where depth == 0 && Self.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
@@ -138,6 +150,12 @@ public enum SourceScanner {
                 break
             }
         }
+        return SourceFacts(
+            imports: Self.imports(in: code),
+            topLevelTypes: topLevelTypes,
+            freeTestFunctions: freeTestFunctions,
+            declaresTests: declaresTests
+        )
     }
 
     /// Appends `name` to `names` when it is an identifier not yet there.

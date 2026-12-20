@@ -31,6 +31,7 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [No vertical alignment](#no-vertical-alignment)
 - [Types](#types)
   - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
+  - [A stored property is a `let`, set by an initializer the type writes out](#a-stored-property-is-a-let-set-by-an-initializer-the-type-writes-out)
 - [Comments](#comments)
   - [A comment says what the code does first](#a-comment-says-what-the-code-does-first)
 - [Members and `self`](#members-and-self)
@@ -233,10 +234,10 @@ public struct Selector {
 
     // … the other methods
 
-    public var model: PackageModel
-    public var options: SelectorOptions
+    public let model: PackageModel
+    public let options: SelectorOptions
     /// Reads a file; injectable for tests.
-    public var readFile: (String) -> SourceFacts?
+    public let readFile: (String) -> SourceFacts?
 }
 
 // Counter-example: `SelectorOptions`, before
@@ -250,6 +251,71 @@ public struct SelectorOptions {
 
 **Check:** no `grep` reads a type's members by group, so this is kept by
 reading.
+
+### A stored property is a `let`, set by an initializer the type writes out
+
+Every stored property of every type is a `let`. A value that changes is a new
+value: a method returns a copy with the change, as
+`TestTargetSelection.runningAll(because:)` does, and a value built in steps is
+built in local variables and made in one go at the end, as
+`SourceScanner.facts(inCode:)` makes its `SourceFacts`. A function's local
+variables may be `var`, and a computed property is declared with `var`, as
+Swift requires.
+
+Every type writes out its initializer, even where Swift's memberwise
+initializer would do the same. A type that is only decoded, such as
+`PackageModel`'s `Describe`, relies on `Decodable`'s `init(from:)` instead.
+
+**Why:** in the Maintainer's words, from the review of pull request #1: "They
+can all be initialised using the initialiser." A value that can't change is
+whole from the moment it is made, so no code sees it half built, and it can be
+shared between tasks without a lock, which the move to Structured Concurrency
+needs. A written-out initializer shows how a value is made, and still works
+when the type is public, whose memberwise initializer is internal.
+
+```swift
+// Example: `Shell.Output`
+struct Output {
+    init(status: Int32, stdout: Data, stderr: Data) {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+
+    let status: Int32
+    let stdout: Data
+    let stderr: Data
+}
+
+// Counter-example: the same type, before
+struct Output {
+    var status: Int32
+    var stdout: Data
+    var stderr: Data
+}
+
+// Example: `Selection.TestTargetSelection.runningAll(because:)`
+func runningAll(because reason: String) -> Self {
+    Self(
+        target: self.target,
+        // …
+        all: true,
+        // …
+        reasons: self.reasons + [reason]
+    )
+}
+
+// Counter-example: the same method, before
+mutating func runAll(because reason: String) {
+    self.all = true
+    self.reasons.append(reason)
+}
+```
+
+**Check:**
+`grep -rnE '^\s*(public |private |fileprivate |internal |static )*var \w+: [^{=]+$' Sources Plugins Tests`
+finds no stored `var` declared without a value; one declared with a value, as
+`var x = 0`, is told from a local variable by reading.
 
 ## Comments
 
@@ -372,9 +438,9 @@ function leaves and is back on the main path at once, and a named helper says
 what the exit does.
 
 ```swift
-// Example: `Selector.includeChanged(_:in:)`
+// Example: `Selector.including(changedFile:in:)`
 guard facts.declaresTests else {
-    return result.runAll(because: "\(relative): helper file changed")
+    return selection.runningAll(because: "\(relative): helper file changed")
 }
 
 // Counter-example: `Selector.select(changedFiles:)`, before
@@ -451,7 +517,7 @@ for file in files {
 ```
 
 Today no loop here holds a guard: the loops of `Selector.select(changedFiles:)`
-that did became `reduce(into:)` over named steps.
+that did became `reduce` over named steps.
 
 ## `switch` and `case`
 
@@ -465,7 +531,7 @@ values go where. A condition inside a case's body hides part of that decision
 below the case it belongs to.
 
 ```swift
-// Example: `SourceScanner.scanDeclarations(_:into:)`
+// Example: `SourceScanner.facts(inCode:)`
 case "@" where next == "Test" && depth == 0:
     facts.declaresTests = true
     pendingTestAttribute = true
