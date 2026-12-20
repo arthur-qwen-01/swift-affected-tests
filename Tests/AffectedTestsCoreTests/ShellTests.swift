@@ -20,13 +20,16 @@ import Testing
         }
     }
 
+    // Git reports paths under the repository's real path, which on macOS is
+    // /private/var/… for a temporary directory, where TemporaryDirectory's
+    // path is normalized. The selector normalizes both, so the tests do too.
     @Test func changedFilesListsWhatChangedSinceTheBase() throws {
         let repository = try Self.repository()
         defer {
             repository.remove()
         }
         let changed = try Git.changedFiles(in: repository.path, base: "base", includeUncommitted: false)
-        #expect(changed == [repository.path(of: "committed.txt")])
+        #expect(changed.map(Paths.normalize) == [repository.path(of: "committed.txt")])
     }
 
     @Test func changedFilesCanAddUncommittedAndUntrackedFilesOnce() throws {
@@ -36,7 +39,7 @@ import Testing
         }
         let changed = try Git.changedFiles(in: repository.path, base: "base", includeUncommitted: true)
         let expected = ["committed.txt", "uncommitted.txt", "untracked.txt"].map(repository.path(of:))
-        #expect(changed == expected)
+        #expect(changed.map(Paths.normalize) == expected)
     }
 
     /// A git repository with a tag `base`, a later commit that adds
