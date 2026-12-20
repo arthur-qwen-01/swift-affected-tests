@@ -17,7 +17,7 @@ bug to fix. Today there are no exceptions.
 **How to read an example.** An example labeled with a method is this
 repository's own code. An unlabeled one is a sketch of the shape. A
 counter-example labeled with a method is that code as it was before these
-conventions were applied, at commit `bcab5da`. *Check* gives a command that
+conventions were applied, at commit `da5d668`. *Check* gives a command that
 finds what breaks a rule, where one can; run it from the repository root.
 
 ## Contents
