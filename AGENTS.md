@@ -142,6 +142,10 @@ runs yet, which is where a new test starts. `--help` says the rest.
   with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
   picks: the build and `Scripts/coverage.sh`. A pull request is ready when
   both are green; each run's summary shows its coverage table.
+- **The `badges` branch holds only `coverage-linux.json`**, the README's
+  coverage badge. After each push to main, the Linux workflow's second job
+  commits it there with `Scripts/publish-badge.sh`; it is the only job whose
+  token may write. Nobody works on that branch, and it reaches no pull request.
 - **After a merge, run the checks on main:** `swift build` with no errors or
   warnings, `swift test` with every test passing, `Scripts/coverage.sh`
   (`--docker` in a Claude session), and `python3 Docs/check-rows.py`; both

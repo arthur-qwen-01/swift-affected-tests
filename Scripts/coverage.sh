@@ -5,7 +5,7 @@
 # their reasons printed.
 #
 #   Scripts/coverage.sh [--docker] [--min PERCENT] [--uncovered] [--verbose]
-#                       [--exclusions-only] [--lcov]
+#                       [--exclusions-only] [--lcov] [--badge FILE]
 #                                           (the floor is 90% by default)
 
 set -uo pipefail
@@ -55,6 +55,9 @@ Options:
     --uncovered         below the table, list each file's uncovered lines,
                         as ranges, and the functions that never ran
     --verbose           list every excluded function, names shortened
+    --badge FILE        also write a shields.io endpoint badge to FILE, relative
+                        to the repository's root: the line coverage, green if
+                        the run passed and red if it failed (CI uses it)
     --exclusions-only   print the exclusions and skip the table
     --lcov              write LCOV to standard output, for a coverage service,
                         and everything else to standard error; see LCOV below
@@ -94,6 +97,7 @@ while [ $# -gt 0 ]; do
         --docker) DOCKER=1; shift ;;
         --min) MIN="${2:?--min needs a percentage}"; shift 2 ;;
         --uncovered|--verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
+        --badge) EXTRA+=("$1" "${2:?--badge needs a file}"); shift 2 ;;
         --lcov) LCOV=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; echo >&2; usage >&2; exit 2 ;;

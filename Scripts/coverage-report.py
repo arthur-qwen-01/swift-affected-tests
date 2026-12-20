@@ -13,6 +13,8 @@ Usage: llvm-cov export … | coverage-report.py <exclusions.md> [options]
   --module NAME  a module whose name is shortened away in --verbose (repeatable)
   --verbose      list every excluded function
   --uncovered    list each file's uncovered lines and the functions that never ran
+  --badge FILE   also write a shields.io endpoint badge to FILE: the line
+                 coverage, green if the run passed and red if it failed
   --exclusions-only
                  print the exclusions and skip the table
 
@@ -276,7 +278,7 @@ def percentage(covered, total):
 
 
 def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose, exclusions_only,
-           uncovered=False):
+           uncovered=False, badge=None):
     title = f"Coverage: {label}" if label else "Coverage"
     header = f"{'File':<52} {'Lines':>8} {'Regions':>9} {'Functions':>10}"
     if not exclusions_only:
@@ -316,6 +318,11 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
         f"{percentage(totals['fc'], totals['ft']):>10}"
     )
 
+    def finish(passed):
+        if badge:
+            write_badge(badge, totals, passed)
+        return passed
+
     if uncovered:
         report_uncovered(files, root, prefix)
 
@@ -328,7 +335,7 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
         print("\nerror: no test reaches these sources, and no exclusion names them:")
         for path in unnamed:
             print(f"  {shown(path, root)}")
-        return False
+        return finish(False)
 
     # Nothing measured is a failure, not a pass: with no lines there is no
     # percentage to hold against the floor, and an empty table exiting 0 reads
@@ -336,7 +343,7 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
     if totals["lt"] == 0:
         print("\nerror: no lines were measured: check that --root and --ignore "
               "leave the sources in the report")
-        return False
+        return finish(False)
 
     if minimum is not None:
         below = [
@@ -350,8 +357,18 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
         ]
         if below:
             print(f"\n{', '.join(below)} below the required {minimum:.1f}%")
-            return False
-    return True
+            return finish(False)
+    return finish(True)
+
+
+def write_badge(path, totals, passed):
+    """Write a shields.io endpoint badge to path: the line coverage as its
+    message, green when every check passed and red when one failed."""
+    message = "unmeasured" if totals["lt"] == 0 else f"{100.0 * totals['lc'] / totals['lt']:.1f}%"
+    badge = {"schemaVersion": 1, "label": "Linux coverage", "message": message,
+             "color": "brightgreen" if passed else "red"}
+    with open(path, "w") as file:
+        file.write(json.dumps(badge) + "\n")
 
 
 def report_uncovered(files, root, prefix):
@@ -430,6 +447,8 @@ def main():
     parser.add_argument("--uncovered", action="store_true",
                         help="list each file's uncovered lines and functions")
     parser.add_argument("--min", dest="minimum", type=float, default=None)
+    parser.add_argument("--badge", default=None,
+                        help="also write a shields.io endpoint badge (JSON) to this file")
     parser.add_argument("--source", dest="sources", action="append", default=[],
                         help="a source file the report must account for")
     parser.add_argument("--module", dest="modules", action="append", default=[],
@@ -465,7 +484,7 @@ def main():
     prefix = module_prefix(arguments.modules)
     return 0 if report(files, dropped, named, unnamed, root, prefix, arguments.label,
                        arguments.minimum, arguments.verbose, arguments.exclusions_only,
-                       arguments.uncovered) else 1
+                       arguments.uncovered, arguments.badge) else 1
 
 
 if __name__ == "__main__":
