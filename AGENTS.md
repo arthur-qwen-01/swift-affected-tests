@@ -20,6 +20,16 @@ repository, and **where it differs from WORKFLOW.md, this file wins.**
 - **Report a problem with WORKFLOW.md to the Maintainer**, with what happened
   and where. Don't work around it silently, and don't change the file.
 
+## Uploads
+
+- **Unpack an upload into an empty directory outside the repository**, and
+  read every file before any of it goes in. Skip the `__MACOSX` entries: they
+  are macOS metadata, not files of the upload.
+- **Files the Maintainer uploads for the repository are committed as they
+  arrived first**, checked with `cmp` against the upload, and adapted in
+  commits of their own, so that the adaptation shows as a diff. The coverage
+  helpers in `Scripts/` were taken this way (row 15).
+
 ## Where this repository differs from WORKFLOW.md
 
 WORKFLOW.md is written for a repository without a remote, merged locally. This
@@ -36,6 +46,24 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   rows on `origin/main` and on every branch on `origin`, as *When the
   repository has a remote* in WORKFLOW.md says.
 - **Never force a push.**
+- **From a Claude session, GitHub is reached with `gh api` only, and only
+  under `repos/snofla/swift-affected-tests/`.** `gh pr` is refused, and so is
+  any endpoint outside the repository (measured: `/licenses` answers 403). A
+  pull request is opened with
+  `gh api repos/snofla/swift-affected-tests/pulls -f title=… -f head=<branch> -f base=main -F body=@<file>`.
+- **A pull request's description says what was checked, what was not
+  verified, and which other open pull request it conflicts with.**
+- **Two open branches that each close a row conflict in `TODOs-Archive.md`**:
+  both add their row at the same place, so whichever merges second conflicts
+  (measured with #3 and #4). Before pushing,
+  `git merge-tree --write-tree --name-only origin/<other branch> HEAD` shows
+  it. Once the first is merged, merge `origin/main` into the other branch
+  (never rebase), keep both rows unchanged and in number order, run
+  `python3 Docs/check-rows.py`, and push. The merge commit carries the
+  branch's tag.
+- **When the Maintainer has merged**, bring the repository's own directory
+  up to date with `git merge --ff-only origin/main`, then run the checks after
+  a merge (below) there.
 
 ## Worktrees
 
@@ -67,6 +95,14 @@ which `git rev-parse --git-common-dir` names: the build keeps absolute paths
 in its caches, and the same `.build` mounted at another path fails to compile
 (measured: "PCH was compiled with module cache path …").
 
+- **In a Claude session the Docker daemon may not be running.** `docker info`
+  says so; then start `dockerd` in the background. It stopped twice in one
+  session; start it again when it does.
+- **To compare a command's output between runs in Docker, merge standard
+  output and standard error inside the container** (`bash -c '… 2>&1'`).
+  Merged outside it, Docker interleaves the two streams differently from run
+  to run, which shows as a difference that isn't there (measured in row 15).
+
 **Coverage.** `Scripts/coverage.sh` measures the whole package, and in a
 Claude session `Scripts/coverage.sh --docker` does it on Linux in Docker. It
 must exit 0: lines, regions and functions each at 90% or more, and every Swift
@@ -94,6 +130,11 @@ runs yet, which is where a new test starts. `--help` says the rest.
   whichever suite or file happens to be at hand; a new domain gets a new
   suite.
 - Helpers that more than one test target needs live in `Tests/TestSupport`.
+- **Code that reads or writes the process's standard streams takes them as
+  `FileHandle`s**, the process's own by default, as `Console` does. A test then
+  passes temporary files and runs the same code the tool runs. A default that
+  only a closure supplies stays untested: `Console` was at 41.7% of lines that
+  way (row 15).
 
 ## Commits
 

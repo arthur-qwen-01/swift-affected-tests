@@ -144,3 +144,7 @@ Swift Testing and XCTest. Not yet tested on macOS (plugin sandbox) or with Xcode
 - Per-symbol selection with IndexStoreDB (changed declarations → references → tests).
 - Per-test coverage maps from a nightly run, to narrow within files.
 - Local path-dependency packages and Xcode projects (`xcodebuild -only-testing`).
+
+## License
+
+MIT; see [LICENSE](LICENSE).
