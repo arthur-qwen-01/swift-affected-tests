@@ -15,6 +15,8 @@ public struct TokenScanner: SourceScanning, Sendable {
         public let lines: [[String]]
     }
 
+    public init() {}
+
     public static func parse(_ source: String) -> Tokens {
         let code = Self.stripCommentsAndStrings(source)
         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map { line in

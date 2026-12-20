@@ -120,6 +120,13 @@ import Testing
         #expect(facts.topLevelTypes == ["User"])
     }
 
+    @Test func aTokenScannerIsAValueOfItsType() {
+        let scanner = TokenScanner()
+        let facts = type(of: scanner).scan("import Core\n@Test func checks() {}\n")
+        #expect(facts.imports == ["Core"])
+        #expect(facts.freeTestFunctions == ["checks"])
+    }
+
     @Test func parseBlanksCommentsAndStringsAndKeepsTheLines() {
         let parsed = TokenScanner.parse("""
         import Core // and more
