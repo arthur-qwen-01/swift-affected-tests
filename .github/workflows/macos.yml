@@ -1,0 +1,39 @@
+# macOS: builds the package with warnings as errors and runs every test while
+# measuring coverage against the floor in Scripts/coverage.sh (90% of lines,
+# regions and functions), with the newest Xcode that ships Swift 6.2. Item 16
+# of TODOs-Archive.md.
+#
+# It runs on pull requests only, as the Maintainer decided; Linux checks every
+# push.
+name: macOS
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select the newest Xcode with Swift 6.2
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Build, warnings as errors
+        run: swift build -Xswiftc -warnings-as-errors
+      - name: Test and measure coverage
+        run: Scripts/coverage.sh | tee coverage.txt
+      - name: Summary
+        if: always()
+        run: Scripts/ci-summary.sh macOS coverage.txt >> "$GITHUB_STEP_SUMMARY"

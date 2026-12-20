@@ -1,0 +1,54 @@
+# Linux: builds the package with warnings as errors, runs every test while
+# measuring coverage against the floor in Scripts/coverage.sh (90% of lines,
+# regions and functions), and checks the rows. Items 10 and 16 of
+# TODOs-Archive.md.
+#
+# It runs on every push, in the swift:6.2 image that Claude sessions use with
+# Scripts/coverage.sh --docker, so the figures agree. A pull request from a
+# branch of this repository was already checked by that branch's push; only a
+# pull request from a fork runs it again.
+name: Linux
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 30
+    steps:
+      - name: Install python3
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # check-rows.py compares the rows with main and with every branch.
+          fetch-depth: 0
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build, warnings as errors
+        run: swift build -Xswiftc -warnings-as-errors
+      - name: Test and measure coverage
+        run: Scripts/coverage.sh | tee coverage.txt
+      - name: Check the rows
+        # A checkout has main only as origin/main, whatever it checks out.
+        run: python3 Docs/check-rows.py --base origin/main
+      - name: Summary
+        if: always()
+        run: Scripts/ci-summary.sh Linux coverage.txt >> "$GITHUB_STEP_SUMMARY"
