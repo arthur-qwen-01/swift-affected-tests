@@ -9,16 +9,15 @@ import PackagePlugin
 @main
 struct AffectedTestsPlugin: CommandPlugin {
     func performCommand(context: PluginContext, arguments: [String]) async throws {
-        let modelPath = context.pluginWorkDirectory.appending("package-model.json").string
-        let modelURL = URL(fileURLWithPath: modelPath)
+        let modelURL = context.pluginWorkDirectoryURL.appending(path: "package-model.json")
         let model = self.model(of: context.package)
         let json = try JSONSerialization.data(withJSONObject: model, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: modelURL)
 
         let tool = try context.tool(named: "affected-tests")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool.path.string)
-        process.arguments = ["--package-path", context.package.directory.string, "--model", modelURL.path] + arguments
+        process.executableURL = tool.url
+        process.arguments = ["--package-path", context.package.directoryURL.path, "--model", modelURL.path] + arguments
         // The tool's standard error comes back through a pipe; its standard
         // output goes straight through.
         // - SwiftPM shows everything a plugin writes, to either stream, on
@@ -73,7 +72,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         let targets = package.targets.compactMap { target in
             self.model(of: target)
         }
-        return ["root": package.directory.string, "targets": targets]
+        return ["root": package.directoryURL.path, "targets": targets]
     }
 
     /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
@@ -99,13 +98,13 @@ struct AffectedTestsPlugin: CommandPlugin {
             Self.targetName(of: dependency)
         }
         let sources = module.sourceFiles.map { file in
-            file.path.string
+            file.url.path
         }
         return [
             "name": target.name,
             "moduleName": module.moduleName,
             "kind": kind,
-            "directory": target.directory.string,
+            "directory": target.directoryURL.path,
             "sources": sources,
             "dependencies": dependencies,
         ]
