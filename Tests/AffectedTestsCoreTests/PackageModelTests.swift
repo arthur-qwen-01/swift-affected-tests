@@ -90,6 +90,16 @@ import Testing
         #expect(tiny.sources == [source])
     }
 
+    @Test(arguments: [
+        ("warning: old toolchain\n{\"name\": \"A\"}\n", "{\"name\": \"A\"}\n"),
+        ("{}", "{}"),
+        ("no JSON here", "no JSON here"),
+    ])
+    func jsonInDescribeOutputStartsAtTheFirstBrace(output: String, expected: String) {
+        let json = PackageModel.json(inDescribeOutput: output)
+        #expect(String(decoding: json, as: UTF8.self) == expected)
+    }
+
     @Test func describeThrowsOutsideAPackage() throws {
         let directory = try TemporaryDirectory()
         defer {

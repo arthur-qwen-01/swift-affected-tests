@@ -91,7 +91,7 @@ public enum SourceScanner {
     /// nothing. For `import struct Models.User`, this is `Models`.
     static func importedModule(onLine line: String) -> String? {
         let tokens = Self.tokenize(line)
-        let statement = Self.droppingAttributesAndModifiers(tokens[...])
+        let statement = Self.droppingAttributesAndModifiers(ArraySlice(tokens))
         guard statement.first == "import" else {
             return nil
         }
