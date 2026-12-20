@@ -47,11 +47,13 @@ struct AffectedTestsPlugin: CommandPlugin {
 
     /// Reports what the tool wrote to standard error when it failed as one
     /// diagnostic, without the `error: ` it begins with, which SwiftPM adds.
+    /// A failure with no message, such as a crash, is reported as one too.
     static func report(errors text: String) {
         let message = Self.message(fromErrors: text)
-        if !message.isEmpty {
-            Diagnostics.error(message)
+        guard !message.isEmpty else {
+            return Diagnostics.error("affected-tests failed without a message")
         }
+        Diagnostics.error(message)
     }
 
     /// The tool's error message: `text` without surrounding whitespace and
