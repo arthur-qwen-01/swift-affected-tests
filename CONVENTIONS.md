@@ -65,6 +65,10 @@ finds what breaks a rule, where one can; run it from the repository root.
 - [Loops](#loops)
   - [A value-building loop is `map`, `flatMap` or `reduce(into:)`](#a-value-building-loop-is-map-flatmap-or-reduceinto)
   - [A loop's body stays shallow](#a-loops-body-stays-shallow)
+- [Concurrency](#concurrency)
+  - [Every target is checked completely, with Approachable Concurrency](#every-target-is-checked-completely-with-approachable-concurrency)
+  - [A public type that holds values states `Sendable`](#a-public-type-that-holds-values-states-sendable)
+  - [Concurrency is structured, and safety is never asserted](#concurrency-is-structured-and-safety-is-never-asserted)
 - [Tests](#tests)
   - [Every public initializer, method and computed property has a test that calls it](#every-public-initializer-method-and-computed-property-has-a-test-that-calls-it)
 - [Left out](#left-out)
@@ -985,6 +989,113 @@ while i < s.count {
 
 The counter-example is the same loop before: one `switch` whose cases held
 `if`s, `while`s and a `repeat` up to four levels deep.
+
+## Concurrency
+
+### Every target is checked completely, with Approachable Concurrency
+
+Every target but the plugin builds in the Swift 6 language mode, which the
+tools version 6.2 turns on, with complete concurrency checking, and with the
+two upcoming features of Approachable Concurrency that the language mode leaves
+off:
+
+- `NonisolatedNonsendingByDefault` (SE-0461): a `nonisolated` async function
+  runs on its caller's actor instead of leaving it, so calling one doesn't
+  send its arguments to another domain.
+- `InferIsolatedConformances` (SE-0470): a conformance of an isolated type is
+  isolated with it.
+
+`Package.swift` turns them on in one loop over the targets, so a new target has
+them too. The plugin is left out: SwiftPM builds it with settings of its own.
+Nothing is isolated to the main actor by default (`defaultIsolation`): this is
+a library and a command-line tool, with no UI whose state lives there.
+
+**Why:** in the Maintainer's words, for items 2 and 12: "we need to enable
+strict concurrency on our packages, and if possible, use Approachable
+Structured Concurrency." The compiler then finds a data race before it
+happens, and async code behaves as it reads: it stays where its caller is
+unless it says otherwise.
+
+```swift
+// Example: `Package.swift`
+for target in package.targets where target.type != .plugin {
+    target.swiftSettings = [
+        .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+        .enableUpcomingFeature("InferIsolatedConformances"),
+    ]
+}
+
+// Counter-example: a setting on one target only, which the next one misses
+.target(
+    name: "AffectedTestsCore",
+    swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
+),
+```
+
+**Check:** `head -1 Package.swift` says `swift-tools-version:6.2` or later, and
+`grep -n swiftSettings Package.swift` finds the loop only.
+
+### A public type that holds values states `Sendable`
+
+Every public struct, and every public enum with cases, states its `Sendable`
+conformance, and a public closure it holds is `@Sendable`. An `Error` is
+`Sendable` already, and an enum without cases, such as `Git`, is a namespace
+that holds nothing.
+
+**Why:** Swift infers `Sendable` for an internal struct, but never for a public
+one: a caller in another module can't share the type between tasks unless it
+says so. Stating it also makes the compiler check that every value it holds is
+`Sendable`, so a property that isn't fails where it is added, not in a caller.
+
+```swift
+// Example: `Selector`
+public struct Selector: Sendable {
+    // …
+    public let readFile: @Sendable (String) -> SourceFacts?
+}
+
+// Counter-example: the same type, before
+public struct Selector {
+    // …
+    public let readFile: (String) -> SourceFacts?
+}
+```
+
+**Check:**
+`grep -rnE '^\s*public (struct|enum) ' Sources Tests/TestSupport | grep -vE 'Sendable|Error'`
+lists the enums without cases, and nothing else.
+
+### Concurrency is structured, and safety is never asserted
+
+Work that runs at the same time is structured: `async`/`await`, `async let`
+and task groups, whose child tasks end before their scope does. No unstructured
+`Task { }` or `Task.detached`, and no `DispatchQueue`. Nothing tells the
+compiler that code is safe where it can't see it: no `@unchecked Sendable`, no
+`nonisolated(unsafe)` and no `@preconcurrency import`. Where one can't be
+avoided, it is an exception, with a `//` comment at that place saying why, and
+the Maintainer agrees to it first. Today there are none, and nothing runs at
+the same time.
+
+**Why:** a structured task can't outlive the code that started it, so its
+errors and its cancellation reach that code, and a test that awaits it has
+waited for all of it. An assertion of safety turns off the check that the
+language mode turns on, for every caller, and is wrong silently when the code
+under it changes.
+
+```swift
+// Example: a sketch, two independent steps at the same time
+async let changed = changedFiles(since: base)
+async let model = packageModel()
+let selection = try await selector(for: model).select(changedFiles: changed)
+
+// Counter-example: the same steps, unstructured
+var changed: [String] = []
+Task.detached { changed = try await changedFiles(since: base) }
+```
+
+**Check:**
+`grep -rnE 'Task(\.detached)? *\{|DispatchQueue|@unchecked|nonisolated\(unsafe\)|^[^/"]*@preconcurrency' Sources Plugins Tests`
+finds nothing outside a test's source fixture.
 
 ## Tests
 
