@@ -5,15 +5,15 @@ import TestSupport
 import Testing
 
 @Suite struct CommandTests {
-    @Test func helpWritesTheUsage() {
-        let run = Self.run(["--help"])
+    @Test func helpWritesTheUsage() throws {
+        let run = try Self.run(["--help"])
         #expect(run.status == 0)
         #expect(run.output.first?.hasPrefix("USAGE: affected-tests [options]") == true)
         #expect(run.errors.isEmpty)
     }
 
-    @Test func aWrongArgumentIsReportedAsAnError() {
-        let run = Self.run(["--base"])
+    @Test func aWrongArgumentIsReportedAsAnError() throws {
+        let run = try Self.run(["--base"])
         #expect(run.status == 1)
         #expect(run.output.isEmpty)
         #expect(run.errors == ["error: --base needs a value"])
@@ -65,7 +65,7 @@ import Testing
             package.remove()
         }
         let run = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "json"])
-        let json = try #require(run.output.first)
+        let json = run.output.joined(separator: "\n")
         let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
         #expect(object?["changedModules"] as? [String] == ["Core"])
         #expect(object?["filter"] as? String == #"^CoreTests\.(?:CoreTests)/"#)
@@ -98,7 +98,7 @@ import Testing
         }
         let model = package.path(of: "model.json")
         let arguments = ["--model", model, "--changed-files", "-"]
-        let run = Self.run(arguments, input: "\n  Sources/Core/Core.swift  \n\n")
+        let run = try Self.run(arguments, input: "\n  Sources/Core/Core.swift  \n\n")
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
@@ -111,8 +111,8 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
-    @Test func aModelThatCannotBeReadIsAnError() {
-        let run = Self.run(["--model", "/nonexistent/model.json", "--changed-files", "-"])
+    @Test func aModelThatCannotBeReadIsAnError() throws {
+        let run = try Self.run(["--model", "/nonexistent/model.json", "--changed-files", "-"])
         #expect(run.status == 1)
         #expect(run.errors == ["error: cannot read /nonexistent/model.json"])
     }
@@ -123,7 +123,7 @@ import Testing
             directory.remove()
         }
         let model = try directory.write("not json", to: "model.json")
-        let run = Self.run(["--model", model, "--changed-files", "-"])
+        let run = try Self.run(["--model", model, "--changed-files", "-"])
         #expect(run.status == 1)
         #expect(run.errors.first?.hasPrefix("error: ") == true)
     }
@@ -139,28 +139,31 @@ import Testing
         _ = try Shell.run(["git", "add", "."], in: package.path)
         _ = try Shell.run(git + ["commit", "-q", "-m", "base"], in: package.path)
         try package.write("public let core = 2\n", to: "Sources/Core/Core.swift")
-        let run = Self.run(["--package-path", package.path])
+        let run = try Self.run(["--package-path", package.path])
         #expect(run.status == 0)
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
-    @Test func consoleWritesThroughTheClosuresItIsGiven() {
-        var written: [String] = []
-        let console = Console(
-            write: { line in
-                written.append("out: " + line)
-            },
-            writeError: { line in
-                written.append("err: " + line)
-            },
-            readInput: {
-                Data("input".utf8)
-            }
-        )
+    @Test func consoleDefaultsToTheProcessStreams() {
+        let console = Console()
+        #expect(console.output.fileDescriptor == FileHandle.standardOutput.fileDescriptor)
+        #expect(console.error.fileDescriptor == FileHandle.standardError.fileDescriptor)
+        #expect(console.input.fileDescriptor == FileHandle.standardInput.fileDescriptor)
+    }
+
+    @Test func consoleWritesLinesAndReadsItsInput() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let streams = try Streams(in: directory, input: "input")
+        let console = Console(output: streams.output, error: streams.error, input: streams.input)
         console.write("a")
-        console.writeError("b")
-        #expect(written == ["out: a", "err: b"])
+        console.write("b")
+        console.writeError("c")
         #expect(console.readInput() == Data("input".utf8))
+        #expect(try streams.written() == ["a", "b"])
+        #expect(try streams.errors() == ["c"])
     }
 
     /// Runs the command on `package`'s model, with `file` changed, given
@@ -168,26 +171,20 @@ import Testing
     static func run(_ package: TemporaryDirectory, changing file: String, _ arguments: [String] = []) throws -> Run {
         let model = package.path(of: "model.json")
         let changes = try package.write(file + "\n", to: "changes.txt")
-        return Self.run(["--model", model, "--changed-files", changes] + arguments)
+        return try Self.run(["--model", model, "--changed-files", changes] + arguments)
     }
 
-    /// Runs the command with `arguments`, and `input` as its standard input.
-    static func run(_ arguments: [String], input: String = "") -> Run {
-        var output: [String] = []
-        var errors: [String] = []
-        let console = Console(
-            write: { line in
-                output.append(line)
-            },
-            writeError: { line in
-                errors.append(line)
-            },
-            readInput: {
-                Data(input.utf8)
-            }
-        )
+    /// Runs the command with `arguments`, and `input` as its standard input,
+    /// on files in a directory of its own.
+    static func run(_ arguments: [String], input: String = "") throws -> Run {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let streams = try Streams(in: directory, input: input)
+        let console = Console(output: streams.output, error: streams.error, input: streams.input)
         let status = Command.run(arguments, console: console)
-        return Run(status: status, output: output, errors: errors)
+        return Run(status: status, output: try streams.written(), errors: try streams.errors())
     }
 
     /// A package with a library `Core` and a test target `CoreTests` that
@@ -234,4 +231,41 @@ struct Run {
     let status: Int32
     let output: [String]
     let errors: [String]
+}
+
+
+/// Files standing in for a process's three streams.
+struct Streams {
+    /// Files in `directory`, the input holding `input`.
+    init(in directory: TemporaryDirectory, input: String) throws {
+        self.outputPath = try directory.write("", to: "output.txt")
+        self.errorPath = try directory.write("", to: "errors.txt")
+        let inputPath = try directory.write(input, to: "input.txt")
+        self.output = try FileHandle(forWritingTo: URL(fileURLWithPath: self.outputPath))
+        self.error = try FileHandle(forWritingTo: URL(fileURLWithPath: self.errorPath))
+        self.input = try FileHandle(forReadingFrom: URL(fileURLWithPath: inputPath))
+    }
+
+    /// The lines written to the output.
+    func written() throws -> [String] {
+        try Self.lines(atPath: self.outputPath)
+    }
+
+    /// The lines written to the errors.
+    func errors() throws -> [String] {
+        try Self.lines(atPath: self.errorPath)
+    }
+
+    /// The lines of the file at `path`, each ended by a newline.
+    static func lines(atPath path: String) throws -> [String] {
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let lines = text.components(separatedBy: "\n")
+        return Array(lines.dropLast())
+    }
+
+    let outputPath: String
+    let errorPath: String
+    let output: FileHandle
+    let error: FileHandle
+    let input: FileHandle
 }
