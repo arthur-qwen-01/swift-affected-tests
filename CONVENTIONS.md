@@ -85,12 +85,14 @@ expression, as `{ $0.target < $1.target }`, may stay on its line.
 tool, and whitespace nobody can see makes changes nobody meant.
 
 ```swift
-// Example: `Paths.normalize(_:)`
-while result.count > 1, result.hasSuffix("/") {
-    result.removeLast()
+// Example: `Selector.reverseClosure(of:)`
+while let next = queue.popLast() {
+    for dependent in dependents[next] ?? [] {
+        // …
+    }
 }
 
-// Counter-example: the same loop, before
+// Counter-example: `Paths.normalize(_:)`, before
 while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
 ```
 
@@ -922,11 +924,10 @@ process with no message the caller can act on, where a thrown error reaches the
 caller, and from `main.swift` the user, with what went wrong.
 
 ```swift
-// Example: `Selection.json()`
-let decoded = try JSONSerialization.jsonObject(with: encoded)
-guard let fields = decoded as? [String: Any] else {
-    throw SelectionEncodingError()
-}
+// Example: `Selection.json()`, which encodes its JSON directly and has
+// nothing to cast
+let data = try encoder.encode(JSONDocument(selection: self))
+return String(decoding: data, as: UTF8.self)
 
 // Counter-example: the same method, before
 var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
@@ -977,8 +978,8 @@ pattern, and a step goes in a named function.
 
 ```swift
 // Example: `SourceScanner.stripCommentsAndStrings(_:)`
-while i < s.count {
-    switch stack.last! {
+while i < s.count, let context = stack.last {
+    switch context {
     case .code(let parens):
         stepInCode(interpolationParens: parens)
     case .string(let hashes, let multiline):
