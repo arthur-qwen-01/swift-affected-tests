@@ -167,16 +167,18 @@ Other formats:
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
   ignored unless you pass `--run-all-on-unowned`.
 - **SwiftPM only.** Xcode projects / workspaces are not supported in this version.
-- **Swift scanning is syntactic.** Comments and strings are stripped; the scanner looks at tokens and
-  brace depth. Unusual code (e.g. `#if` around a type's opening brace) can confuse it; when no test
-  names are found it falls back to running the whole test target.
+- **Swift scanning is syntactic.** The scanner, `TokenScanner`, strips comments and strings, then looks
+  at tokens and brace depth. Unusual code (e.g. `#if` around a type's opening brace) can confuse it;
+  when no test names are found it falls back to running the whole test target. The selector reaches
+  it through protocols, one per kind of fact (`ImportScanning`, `TestDeclarationScanning`, composed
+  into `SourceScanning`), so a scanner built on SwiftSyntax can take its place later.
 
 Keep a full test run on `main` (or nightly) as the safety net.
 
 ## Development
 
 ```sh
-swift test             # 93 Swift Testing tests
+swift test             # 99 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
