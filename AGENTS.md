@@ -72,6 +72,15 @@ Where Swift isn't installed, as in a cloud session, run both in the
   warnings, `swift test` with every test passing, and
   `python3 Docs/check-rows.py`, which must exit 0.
 
+## Tests
+
+- **Tests that operate on one domain go in a suite of their own**, named for
+  that domain, in a file of their own: `SelectorTests` for the `Selector`,
+  `OptionsTests` for parsing the command's arguments. Don't add tests to
+  whichever suite or file happens to be at hand; a new domain gets a new
+  suite.
+- Helpers that more than one test target needs live in `Tests/TestSupport`.
+
 ## Commits
 
 - Tag every commit as WORKFLOW.md says: `FEAT-<5-digit number>:` for work on
