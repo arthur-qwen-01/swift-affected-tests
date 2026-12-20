@@ -93,6 +93,19 @@ import Testing
         #expect(selection.filterRegex == #"^CoreTests\.(?:core)\("#)
     }
 
+    @Test func nestedSuitesRunTheWholeTestTarget() {
+        let selector = Selector(model: Self.nestedModel) { path in
+            Self.nestedFiles[path].map(SourceScanner.scan)
+        }
+        let selection = selector.select(changedFiles: ["/pkg/Tests/NestedTests/NestedTests.swift"])
+        #expect(selection.testTargets.map(\.target) == ["NestedTests"])
+        #expect(selection.testTargets[0].all)
+        #expect(selection.filterRegex == #"^NestedTests\."#)
+        #expect(selection.testTargets[0].reasons == [
+            "Tests/NestedTests/NestedTests.swift: test file changed; declares names the filter cannot match, running the whole target",
+        ])
+    }
+
     func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
         let selector = Selector(model: Self.model, options: options) { path in
             Self.files[path].map(SourceScanner.scan)
@@ -123,6 +136,25 @@ import Testing
             ),
         ]
     )
+
+    /// Layout for `nestedSuitesRunTheWholeTestTarget`: one test target whose
+    /// only file declares its suite inside another type, which a filter of
+    /// top-level names cannot match.
+    static let nestedModel = PackageModel(
+        root: Self.root,
+        targets: [
+            .init(name: "NestedTests", moduleName: "NestedTests", kind: .test, directory: "/pkg/Tests/NestedTests", sources: ["/pkg/Tests/NestedTests/NestedTests.swift"], dependencies: []),
+        ]
+    )
+
+    static let nestedFiles: [String: String] = [
+        "/pkg/Tests/NestedTests/NestedTests.swift": """
+            import Testing
+            enum Outer {
+                @Suite struct Inner { @Test func something() {} }
+            }
+            """,
+    ]
 
     static let files: [String: String] = [
         "/pkg/Tests/CoreTests/CoreTests.swift": """

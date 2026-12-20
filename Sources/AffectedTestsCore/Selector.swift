@@ -407,8 +407,13 @@ extension Selection.TestTargetSelection {
     }
 
     /// This selection with the suites and free tests a file declares, for
-    /// `reason`; running the whole target when the scanner found none in it.
+    /// `reason`; running the whole target when the scanner found none in it,
+    /// or when it declares names that a filter of top-level names cannot
+    /// match, such as a suite nested inside another type.
     func including(_ facts: SourceFacts, from file: String, reason: String) -> Self {
+        guard !facts.declaresNestedTypes else {
+            return self.runningAll(because: "\(file): \(reason); declares names the filter cannot match, running the whole target")
+        }
         guard !facts.topLevelTypes.isEmpty || !facts.freeTestFunctions.isEmpty else {
             return self.runningAll(because: "\(file): \(reason); no test containers found, running the whole target")
         }

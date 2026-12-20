@@ -20,17 +20,22 @@ public enum SourceScanner {
     // MARK: Declarations
 
     /// The facts of code whose comments and strings are stripped: its
-    /// imports, and the top-level types and tests it declares.
+    /// imports, the top-level types and tests it declares, and whether it
+    /// declares tests in a shape a filter of top-level names cannot match.
     static func facts(inCode code: String) -> SourceFacts {
         let tokens = Self.tokenize(code)
         // Each token with the one after it; the last with an empty string.
         let nextTokens = Array(tokens.dropFirst()) + [""]
+        // Each token with the one two places after it; the last two with an
+        // empty string. Used to look past an extension's name to a dot.
+        let afterNextTokens = Array(tokens.dropFirst(2)) + ["", ""]
         var topLevelTypes: [String] = []
         var freeTestFunctions: [String] = []
         var declaresTests = false
+        var declaresNestedTypes = false
         var depth = 0
         var pendingTestAttribute = false
-        for (token, next) in zip(tokens, nextTokens) {
+        for ((token, next), afterNext) in zip(zip(tokens, nextTokens), afterNextTokens) {
             switch token {
             case "{":
                 depth += 1
@@ -54,6 +59,17 @@ public enum SourceScanner {
                 // - `class func` and `class var` can't occur at depth 0.
                 Self.appendNew(next, to: &topLevelTypes)
                 pendingTestAttribute = false
+                if token == "extension" && afterNext == "." {
+                    // `extension A.B` extends a dotted name, which
+                    // `topLevelTypes` records only as `A`. The tests in it
+                    // are not matched by a filter built from top-level names.
+                    declaresNestedTypes = true
+                }
+            case _ where depth > 0 && Self.typeKeywords.contains(token) && next != "func" && next != "var":
+                // A type declared inside another type, whose full name is
+                // not a top-level name.
+                // - `class func` and `class var` are members, not types.
+                declaresNestedTypes = true
             case _ where depth == 0 && Self.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
                 pendingTestAttribute = false
@@ -65,7 +81,8 @@ public enum SourceScanner {
             imports: Self.imports(in: code),
             topLevelTypes: topLevelTypes,
             freeTestFunctions: freeTestFunctions,
-            declaresTests: declaresTests
+            declaresTests: declaresTests,
+            declaresNestedTypes: declaresNestedTypes
         )
     }
 
@@ -340,12 +357,14 @@ public struct SourceFacts: Equatable {
         imports: Set<String>,
         topLevelTypes: [String],
         freeTestFunctions: [String],
-        declaresTests: Bool
+        declaresTests: Bool,
+        declaresNestedTypes: Bool = false
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
+        self.declaresNestedTypes = declaresNestedTypes
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -357,4 +376,8 @@ public struct SourceFacts: Equatable {
     public let freeTestFunctions: [String]
     /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
     public let declaresTests: Bool
+    /// True when the file declares a type inside another type, or extends a
+    /// dotted name (`extension A.B`). Such declarations are not top-level
+    /// names, so a filter built from top-level names misses the tests in them.
+    public let declaresNestedTypes: Bool
 }
