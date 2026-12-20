@@ -110,7 +110,10 @@ host's own worktree tool.
 
 ## Building and testing
 
-The package needs Swift 6 (the tests use Swift Testing):
+The package needs Swift 6.2, the tools version of its manifest. Every target
+but the plugin builds in the Swift 6 language mode, with complete concurrency
+checking and Approachable Concurrency's upcoming features; CONVENTIONS.md's
+*Concurrency* says how code keeps to it. The tests use Swift Testing:
 
 ```sh
 swift build

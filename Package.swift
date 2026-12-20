@@ -1,4 +1,4 @@
-// swift-tools-version:5.9
+// swift-tools-version:6.2
 import PackageDescription
 
 let package = Package(
@@ -29,3 +29,18 @@ let package = Package(
         .testTarget(name: "AffectedTestsCLITests", dependencies: ["AffectedTestsCLI", "AffectedTestsCore", "TestSupport"]),
     ]
 )
+
+// Every target but the plugin builds in the Swift 6 language mode, which the
+// tools version turns on with complete concurrency checking, and with the two
+// upcoming features of Approachable Concurrency that the language mode
+// leaves off. Items 2 and 12 of TODOs-Archive.md.
+// - NonisolatedNonsendingByDefault: a nonisolated async function runs on its
+//   caller's actor instead of leaving it (SE-0461).
+// - InferIsolatedConformances: a conformance of an isolated type is isolated
+//   with it (SE-0470).
+for target in package.targets where target.type != .plugin {
+    target.swiftSettings = [
+        .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+        .enableUpcomingFeature("InferIsolatedConformances"),
+    ]
+}

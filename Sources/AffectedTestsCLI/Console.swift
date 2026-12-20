@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the command writes its output and errors, and reads its input: the
 /// process's own streams by default; tests pass handles of their own.
-public struct Console {
+public struct Console: Sendable {
     /// - Parameters:
     ///   - output: standard output when nil.
     ///   - error: standard error when nil.
