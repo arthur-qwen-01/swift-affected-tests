@@ -1,0 +1,81 @@
+# Agent instructions
+
+How agents work in this repository. The process, meaning how work is chosen,
+done and closed, is in [WORKFLOW.md](WORKFLOW.md). How the code is written is
+in [CONVENTIONS.md](CONVENTIONS.md). This file holds what is specific to this
+repository, and **where it differs from WORKFLOW.md, this file wins.**
+
+## The workflow and its source
+
+- **WORKFLOW.md and `Docs/` are never edited here.** They are copies of the
+  Workflow repository on the Maintainer's machine, which a cloud session
+  cannot reach.
+- **A new version arrives only from the Maintainer**, as an upload, and the
+  session it is sent to takes it. That session takes the files from the upload
+  whole, checks each one with `cmp` against the upload, sets
+  `Docs/check-rows.py` to 755 (`git ls-files -s` shows `100755`), and does not
+  commit the upload itself. No session takes a change on its own initiative.
+- **Ignore the entries in `Docs/WORKFLOW-CHANGES.md`.** They tell copies what
+  to take from the source, and here the Maintainer decides that.
+- **Report a problem with WORKFLOW.md to the Maintainer**, with what happened
+  and where. Don't work around it silently, and don't change the file.
+
+## Where this repository differs from WORKFLOW.md
+
+WORKFLOW.md is written for a repository without a remote, merged locally. This
+one lives on GitHub, at `snofla/swift-affected-tests`, so:
+
+- **Every branch reaches main through a pull request.** Push the branch, and
+  open a pull request when the Maintainer asks for one.
+- **Only the Maintainer merges**, on GitHub, with **Create a merge commit**.
+  Never squash or rebase: a merge commit is the `git merge --no-ff` that
+  WORKFLOW.md asks for, so `git log --first-parent` keeps one line per unit of
+  work. That holds for documentation too, which WORKFLOW.md would let an agent
+  merge without asking.
+- **Fetch before choosing a row number** (`git fetch --prune`), and count the
+  rows on `origin/main` and on every branch on `origin`, as *When the
+  repository has a remote* in WORKFLOW.md says.
+- **Never force a push.**
+
+## Worktrees
+
+The repository's own directory stays on a clean `main`. Each branch is worked
+in a worktree beside it:
+
+| Branch | Worktree |
+|---|---|
+| `feature/todo-<5-digit number>-<short-name>` | `../swift-affected-tests-todo-<5-digit number>` |
+| `technical/<topic>` | `../swift-affected-tests-technical-<topic>` |
+| `rows/<topic>` | `../swift-affected-tests-rows-<topic>` |
+
+Create a worktree with git, from `main`, as WORKFLOW.md shows; not with a
+host's own worktree tool.
+
+## Building and testing
+
+The package needs Swift 6 (the tests use Swift Testing):
+
+```sh
+swift build
+swift test
+```
+
+Where Swift isn't installed, as in a cloud session, run both in the
+`swift:6.2` Docker image, with the worktree mounted.
+
+- **Before a full test run**, look for another one:
+  `pgrep -fl 'swift-build|swift-test|swift-frontend|xctest'`. The tests write
+  only to directories they create under the system's temporary directory, so
+  two runs in different worktrees don't share files, but they do share the
+  machine.
+- **After a merge, run the checks on main:** `swift build` with no errors or
+  warnings, `swift test` with every test passing, and
+  `python3 Docs/check-rows.py`, which must exit 0.
+
+## Commits
+
+- Tag every commit as WORKFLOW.md says: `FEAT-<5-digit number>:` for work on
+  a row, `TECHNICAL:` for housekeeping no row covers.
+- **Commit identity.** Commits take the identity of the session's own git
+  configuration; nothing in the repository sets one. A Claude session ends
+  each message with the trailers its harness asks for.
