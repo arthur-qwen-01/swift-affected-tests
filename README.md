@@ -1,5 +1,8 @@
 # affected-tests
 
+[![Linux](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml/badge.svg?branch=main)](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml)
+[![macOS](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml/badge.svg?event=pull_request)](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml)
+
 Run only the tests that a change can affect, for SwiftPM packages using Swift Testing and/or XCTest.
 
 This is the **coarse first version**: it correlates *imports* with *tests*. It does no
@@ -132,7 +135,8 @@ Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
 
-Coverage must reach 90% of lines, regions and functions. Code follows the
+Coverage must reach 90% of lines, regions and functions. GitHub Actions checks
+it: on Linux for every push, on macOS for every pull request. Code follows the
 rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
 [AGENTS.md](AGENTS.md).
 

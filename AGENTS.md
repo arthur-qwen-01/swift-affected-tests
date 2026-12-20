@@ -134,6 +134,14 @@ runs yet, which is where a new test starts. `--help` says the rest.
   only to directories they create under the system's temporary directory, so
   two runs in different worktrees don't share files, but they do share the
   machine.
+- **Continuous integration** runs the same checks on GitHub.
+  `.github/workflows/linux.yml` runs on every push, in the `swift:6.2` image:
+  `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh` and
+  `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
+  as `origin/main`). `.github/workflows/macos.yml` runs on pull requests only,
+  with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
+  picks: the build and `Scripts/coverage.sh`. A pull request is ready when
+  both are green; each run's summary shows its coverage table.
 - **After a merge, run the checks on main:** `swift build` with no errors or
   warnings, `swift test` with every test passing, `Scripts/coverage.sh`
   (`--docker` in a Claude session), and `python3 Docs/check-rows.py`; both
@@ -159,4 +167,7 @@ runs yet, which is where a new test starts. `--help` says the rest.
   a row, `TECHNICAL:` for housekeeping no row covers.
 - **Commit identity.** Commits take the identity of the session's own git
   configuration; nothing in the repository sets one. A Claude session ends
-  each message with the trailers its harness asks for.
+  each message with its `Co-Authored-By:` trailer and leaves out the
+  `Claude-Session:` line, and a pull request's description leaves out the
+  session link: the repository is public, and the Maintainer decided so on
+  2026-12-20.
