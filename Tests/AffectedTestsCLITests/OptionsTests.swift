@@ -48,8 +48,16 @@ import Testing
         #expect(last == only)
     }
 
-    @Test(arguments: [["-h"], ["--help"], ["--base", "main", "--help", "--unknown"]])
-    func helpIsAskedForAsSoonAsItComes(arguments: [String]) throws {
+    @Test(arguments: [
+        ["-h"],
+        ["--help"],
+        ["--base", "main", "--help", "--unknown"],
+        ["--format", "nope", "--help"],
+        ["--unknown", "-h"],
+        ["--help", "--base"],
+        ["--base", "--help"],
+    ])
+    func helpWinsOverEveryOtherArgument(arguments: [String]) throws {
         #expect(try Options.parse(arguments) == .help)
     }
 
