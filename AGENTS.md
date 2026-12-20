@@ -41,7 +41,8 @@ repository, and **where it differs from WORKFLOW.md, this file wins.**
   CONVENTIONS.md, refers to that repository, and row 18 maps the commit hashes
   that the files cite from old to new.
 - **That rewrite was the Maintainer's exception for the publication.**
-  Otherwise history is never rewritten, and a push is never forced.
+  Otherwise main's history is never rewritten, and main is never pushed with
+  force. The one forced push allowed is a rebased branch's, below.
 - **`Docs/WORKFLOW-CHANGES.md` was redacted with the rest**, so it no longer
   matches the Workflow repository byte for byte. A new upload can bring those
   names back: report that to the Maintainer before taking it. Names of the
@@ -62,7 +63,16 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
 - **Fetch before choosing a row number** (`git fetch --prune`), and count the
   rows on `origin/main` and on every branch on `origin`, as *When the
   repository has a remote* in WORKFLOW.md says.
-- **Never force a push.**
+- **A branch that conflicts with main is rebased onto `origin/main`**, never
+  merged with it. The rebase only moves the branch in the timeline, so that it
+  starts from main as it is now, and the conflicts are resolved on the way.
+  Run the checks after a merge (below) on the rebased branch, then push it
+  with `git push --force-with-lease`. That is the only forced push allowed,
+  and only to an unmerged branch the session opened itself; never to `main`
+  or `badges`. Decided by the Maintainer on 2026-12-20.
+- **A rebased pull request needs the Maintainer's confirmation again.** Say in
+  the pull request what the rebase changed. Once the Maintainer confirms it, a
+  plain merge commit follows; if it conflicts again before that, rebase again.
 - **From a Claude session, GitHub is reached with `gh api` only, and only
   under `repos/snofla/swift-affected-tests/`.** `gh pr` is refused, and so is
   any endpoint outside the repository (measured: `/licenses` answers 403). A
@@ -74,10 +84,12 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   both add their row at the same place, so whichever merges second conflicts
   (measured with #3 and #4). Before pushing,
   `git merge-tree --write-tree --name-only origin/<other branch> HEAD` shows
-  it. Once the first is merged, merge `origin/main` into the other branch
-  (never rebase), keep both rows unchanged and in number order, run
-  `python3 Docs/check-rows.py`, and push. The merge commit carries the
-  branch's tag.
+  it. Once the first is merged, rebase the other branch onto `origin/main`,
+  as above: keep both rows unchanged and in number order, add up the README's
+  test count where both branches changed it, run
+  `python3 Docs/check-rows.py`, and push with `--force-with-lease`. Every
+  commit keeps its tag; a rebase makes no merge commit, and drops any merge
+  commit the branch had.
 - **When the Maintainer has merged**, bring the repository's own directory
   up to date with `git merge --ff-only origin/main`, then run the checks after
   a merge (below) there.
