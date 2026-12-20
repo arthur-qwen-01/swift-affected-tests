@@ -162,7 +162,16 @@ mkdir -p "$SCRATCH"
 
 echo "Running every test with coverage instrumentation on ${LABEL}…"
 swift test --scratch-path "$SCRATCH" --enable-code-coverage > "$LOG" 2>&1 || {
-    echo "build or tests failed: see $LOG" >&2; exit 1
+    # The log stays behind on the machine, which in CI is gone with the run:
+    # show the lines that say what failed, and how the run ended.
+    {
+        echo "build or tests failed: see $LOG"
+        echo "── what failed:"
+        grep -E 'error:|✘|failed|Fatal error' "$LOG" | head -n 60
+        echo "── the log's last lines:"
+        tail -n 15 "$LOG"
+    } >&2
+    exit 1
 }
 
 # SwiftPM merges the run's profiles and exports them as llvm-cov JSON, beside
