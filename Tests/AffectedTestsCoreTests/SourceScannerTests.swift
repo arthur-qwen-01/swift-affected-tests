@@ -50,6 +50,67 @@ import Testing
         #expect(facts.topLevelTypes == ["AfterStrings"])
     }
 
+    @Test func anImportOfSomethingThatIsNotAModuleNameImportsNothing() {
+        let facts = SourceScanner.scan("""
+        import 42
+        import
+        import Core
+        """)
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test func aLoneAtSignIsNoAttribute() {
+        let facts = SourceScanner.scan("""
+        @
+        import Core
+        """)
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test func aLineCommentAtTheEndOfTheFileIsStripped() {
+        let facts = SourceScanner.scan("import Core\n// import Hidden")
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test func backticksAroundANameAreDropped() {
+        let facts = SourceScanner.scan("""
+        import `Core`
+        struct `Default` {}
+        @Test func `free`() {}
+        """)
+        #expect(facts.imports == ["Core"])
+        #expect(facts.topLevelTypes == ["Default"])
+        #expect(facts.freeTestFunctions == ["free"])
+    }
+
+    @Test func twoTypeKeywordsInARowNameNoType() {
+        let facts = SourceScanner.scan("""
+        class struct Pair {}
+        """)
+        #expect(facts.topLevelTypes == ["Pair"])
+    }
+
+    @Test func aTypeKeywordAtTheEndNamesNoType() {
+        let facts = SourceScanner.scan("struct")
+        #expect(facts.topLevelTypes.isEmpty)
+    }
+
+    @Test func anEscapedQuoteDoesNotEndAString() {
+        let facts = SourceScanner.scan(#"""
+        let a = "quote \" { brace"
+        struct After {}
+        """#)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test func aStringLeftOpenEndsWithItsLine() {
+        let facts = SourceScanner.scan("""
+        let a = "open {
+        struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
     @Test func helperFileIsNotATestFile() {
         let facts = SourceScanner.scan("""
         import Core
