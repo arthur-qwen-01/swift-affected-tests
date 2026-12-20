@@ -19,20 +19,51 @@ struct AffectedTestsPlugin: CommandPlugin {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool.path.string)
         process.arguments = ["--package-path", context.package.directory.string, "--model", modelURL.path] + arguments
+        // The tool's standard error comes back through a pipe; its standard
+        // output goes straight through.
+        // - SwiftPM shows everything a plugin writes, to either stream, on
+        //   its own standard output; only a diagnostic reaches its standard
+        //   error. Item 20 of TODOs-Archive.md.
+        let errors = Pipe()
+        process.standardError = errors
         try process.run()
+        let errorText = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         switch process.terminationStatus {
         case 0:
-            break
+            // What `--explain` wrote, shown where it was before.
+            FileHandle.standardError.write(Data(errorText.utf8))
         case 3:
             // `--format regex` found nothing to run.
             // - SwiftPM exits with 1 for any plugin that fails, whatever its
             //   status, so only this error's message tells it from an error.
+            FileHandle.standardError.write(Data(errorText.utf8))
             throw ExitCode(3)
         case let status:
-            Diagnostics.error("affected-tests exited with status \(status)")
+            Self.report(errors: errorText)
             throw ExitCode(status)
         }
+    }
+
+    /// Reports what the tool wrote to standard error when it failed as one
+    /// diagnostic, without the `error: ` it begins with, which SwiftPM adds.
+    static func report(errors text: String) {
+        let message = Self.message(fromErrors: text)
+        if !message.isEmpty {
+            Diagnostics.error(message)
+        }
+    }
+
+    /// The tool's error message: `text` without surrounding whitespace and
+    /// without a leading `error: `. It can span several lines, such as a
+    /// failing git command's own message.
+    static func message(fromErrors text: String) -> String {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "error: "
+        guard message.hasPrefix(prefix) else {
+            return message
+        }
+        return String(message.dropFirst(prefix.count))
     }
 
     /// Same shape as `PackageModel` in AffectedTestsCore.
