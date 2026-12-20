@@ -111,6 +111,30 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test func inGitARelativeChangedFileIsRelativeToTheTopLevel() throws {
+        let repository = try Self.package(in: "tools/affected")
+        defer {
+            repository.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        let fromTheTop = try Self.run(repository, changing: "tools/affected/Sources/Core/Core.swift")
+        let fromThePackage = try Self.run(repository, changing: "Sources/Core/Core.swift")
+        #expect(fromTheTop.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(fromThePackage.output == ["--skip", ".*"])
+    }
+
+    @Test func outsideGitARelativeChangedFileIsRelativeToThePackage() throws {
+        let directory = try Self.package(in: "tools/affected")
+        defer {
+            directory.remove()
+        }
+        #expect(throws: ShellError.self) {
+            try Git.topLevel(of: directory.path)
+        }
+        let run = try Self.run(directory, changing: "Sources/Core/Core.swift")
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+    }
+
     @Test func aChangedFilesListThatCannotBeReadIsAnError() throws {
         let package = try Self.package()
         defer {
@@ -192,8 +216,8 @@ import Testing
         #expect(try streams.errors() == ["c"])
     }
 
-    /// Runs the command on `package`'s model, with `file` changed, given
-    /// relative to the package root or absolute.
+    /// Runs the command on the model in `package`'s `model.json`, with `file`
+    /// changed, as the list of changed files gives it.
     static func run(_ package: TemporaryDirectory, changing file: String, _ arguments: [String] = []) throws -> Run {
         let model = package.path(of: "model.json")
         let changes = try package.write(file + "\n", to: "changes.txt")
@@ -214,16 +238,21 @@ import Testing
     }
 
     /// A package with a library `Core` and a test target `CoreTests` that
-    /// imports it, and its model in `model.json`.
-    static func package() throws -> TemporaryDirectory {
+    /// imports it, in a new directory or in `subdirectory` of it, and its
+    /// model in the new directory's `model.json`.
+    static func package(in subdirectory: String? = nil) throws -> TemporaryDirectory {
         let package = try TemporaryDirectory()
-        let core = try package.write("public let core = 1\n", to: "Sources/Core/Core.swift")
-        let test = try package.write("import Testing\nimport Core\n@Suite struct CoreTests {}\n", to: "Tests/CoreTests/CoreTests.swift")
+        let prefix = subdirectory.map { subdirectory in
+            subdirectory + "/"
+        } ?? ""
+        let core = try package.write("public let core = 1\n", to: prefix + "Sources/Core/Core.swift")
+        let test = try package.write("import Testing\nimport Core\n@Suite struct CoreTests {}\n", to: prefix + "Tests/CoreTests/CoreTests.swift")
+        let root = subdirectory.map(package.path(of:)) ?? package.path
         let model = PackageModel(
-            root: package.path,
+            root: root,
             targets: [
-                PackageModel.Target(name: "Core", moduleName: "Core", kind: .library, directory: package.path(of: "Sources/Core"), sources: [core], dependencies: []),
-                PackageModel.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: package.path(of: "Tests/CoreTests"), sources: [test], dependencies: ["Core"]),
+                PackageModel.Target(name: "Core", moduleName: "Core", kind: .library, directory: root + "/Sources/Core", sources: [core], dependencies: []),
+                PackageModel.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: root + "/Tests/CoreTests", sources: [test], dependencies: ["Core"]),
             ]
         )
         let json = try JSONEncoder().encode(model)

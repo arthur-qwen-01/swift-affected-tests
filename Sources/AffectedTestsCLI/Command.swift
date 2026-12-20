@@ -55,7 +55,7 @@ public enum Command {
 
     /// The changed files: from `--changed-files` when given, otherwise from
     /// git. Relative paths from `--changed-files` are resolved against the
-    /// package root.
+    /// base `base(ofChangedFiles:)` gives.
     static func changedFiles(_ options: Options, packagePath: String, model: PackageModel, console: Console) throws -> [String] {
         guard let path = options.changedFilesPath else {
             return try Git.changedFiles(
@@ -72,9 +72,18 @@ public enum Command {
         let paths = lines.filter { line in
             !line.isEmpty
         }
+        let base = Self.base(ofChangedFiles: model)
         return paths.map { path in
-            path.hasPrefix("/") ? path : model.root + "/" + path
+            path.hasPrefix("/") ? path : base + "/" + path
         }
+    }
+
+    /// What relative paths in `--changed-files` are relative to: the top
+    /// level of the git working tree that holds the package, since git and CI
+    /// providers name changed files from there, or the package root when the
+    /// package is in no git working tree.
+    static func base(ofChangedFiles model: PackageModel) -> String {
+        (try? Git.topLevel(of: model.root)) ?? model.root
     }
 
     /// The list `--changed-files` names: standard input for `-`, else the file.
