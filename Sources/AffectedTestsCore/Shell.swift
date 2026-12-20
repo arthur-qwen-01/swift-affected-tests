@@ -63,16 +63,25 @@ enum Shell {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = arguments
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
+        // Standard error goes to a file, and only standard output to a pipe.
+        // - A program blocks when a pipe it writes to is full. With two
+        //   pipes, read one after the other, a program that fills the second
+        //   while the first is read waits forever, and so does this.
+        let errorURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("affected-tests-\(UUID().uuidString).stderr")
+        try Data().write(to: errorURL)
+        defer {
+            try? FileManager.default.removeItem(at: errorURL)
+        }
+        let err = try FileHandle(forWritingTo: errorURL)
         let out = Pipe()
-        let err = Pipe()
         process.standardOutput = out
         process.standardError = err
         try process.run()
-        // Reads both pipes before waiting for the program to end.
-        // - A program blocks when a pipe it writes to is full.
         let stdout = out.fileHandleForReading.readDataToEndOfFile()
-        let stderr = err.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        try err.close()
+        let stderr = try Data(contentsOf: errorURL)
         return Output(status: process.terminationStatus, stdout: stdout, stderr: stderr)
     }
 }

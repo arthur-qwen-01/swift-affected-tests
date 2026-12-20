@@ -20,6 +20,28 @@ import Testing
         }
     }
 
+    // A program blocks when a pipe it writes to is full, so a program that
+    // writes much more to standard error than a pipe holds (64 KiB on Linux)
+    // must not wait for its standard output to be read to its end.
+    // - The program ends itself after 30 seconds (SIGALRM), so a deadlock
+    //   fails the test instead of hanging the run, which a time limit doesn't
+    //   stop. It unblocks every signal first: on Linux it inherits the test
+    //   runner's signal mask, which blocks SIGALRM.
+    // - It is one process: a child it started would keep the run waiting,
+    //   since Foundation waits until every copy of a socket it hands the
+    //   program is closed.
+    @Test func executeReadsALotOfStandardErrorAndOutput() throws {
+        let mebibyte = 1 << 20
+        let script = """
+            use POSIX; sigprocmask(SIG_SETMASK, POSIX::SigSet->new); alarm 30;
+            print STDERR 'e' x \(mebibyte); print 'o' x \(mebibyte);
+            """
+        let output = try Shell.execute(["perl", "-e", script], in: "/")
+        #expect(output.status == 0)
+        #expect(output.stderr == Data(repeating: UInt8(ascii: "e"), count: mebibyte))
+        #expect(output.stdout == Data(repeating: UInt8(ascii: "o"), count: mebibyte))
+    }
+
     // Git reports paths under the repository's real path, which on macOS is
     // /private/var/… for a temporary directory, where TemporaryDirectory's
     // path is normalized. The selector normalizes both, so the tests do too.
