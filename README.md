@@ -74,8 +74,8 @@ and exit 0 in all three cases, so exit 1 means an error and nothing else.
 
 SwiftPM shows everything a plugin writes on its own standard output, and only
 the plugin's diagnostics on standard error. So the plugin reports the tool's
-errors as a diagnostic, on standard error, and standard output holds only the
-result. `--explain`'s explanation, which the tool writes to standard error,
+errors and warnings as diagnostics, on standard error, and standard output
+holds only the result. `--explain`'s explanation, which the tool writes to standard error,
 comes out of the plugin on standard output, after the result: don't capture
 the output of a run with `--explain`.
 
@@ -142,7 +142,16 @@ Other formats:
   your CI provider. Relative paths are resolved against the top level of the git repository that holds
   the package, as `git diff --name-only` and CI providers give them, so a package in a subdirectory of
   its repository works too; outside git, against the package root. A file that can't be read is an
-  error (exit 1); an empty one means nothing changed.
+  error (exit 1); an empty one means nothing changed. When the list names paths and none of them is
+  inside the package, the tool selects nothing, as for any change elsewhere, and warns on stderr,
+  naming the package root and what relative paths were read from:
+
+  ```
+  warning: no path in the --changed-files list (3 read) is inside the package at /repo/tools/affected; relative paths are read from /repo
+  ```
+
+  The output and the exit status stay the same. The files git reports get no such warning: git names
+  them from its own top level, so they can't miss the package by being relative to another directory.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
 
 ## Known limits of the import heuristic
@@ -167,7 +176,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 73 Swift Testing tests
+swift test             # 76 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
