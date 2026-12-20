@@ -5,11 +5,11 @@
 # their reasons printed.
 #
 #   Scripts/coverage.sh [--docker] [--min PERCENT] [--uncovered] [--verbose]
-#                       [--exclusions-only] [--lcov]
+#                       [--exclusions-only] [--lcov] [--badge FILE]
 #                                           (the floor is 90% by default)
 
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 REPORT="Scripts/coverage-report.py"
 EXCLUSIONS="Scripts/coverage-exclusions.md"
@@ -55,6 +55,9 @@ Options:
     --uncovered         below the table, list each file's uncovered lines,
                         as ranges, and the functions that never ran
     --verbose           list every excluded function, names shortened
+    --badge FILE        also write a shields.io endpoint badge to FILE, relative
+                        to the repository's root: the line coverage, green if
+                        the run passed and red if it failed (CI uses it)
     --exclusions-only   print the exclusions and skip the table
     --lcov              write LCOV to standard output, for a coverage service,
                         and everything else to standard error; see LCOV below
@@ -94,6 +97,7 @@ while [ $# -gt 0 ]; do
         --docker) DOCKER=1; shift ;;
         --min) MIN="${2:?--min needs a percentage}"; shift 2 ;;
         --uncovered|--verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
+        --badge) EXTRA+=("$1" "${2:?--badge needs a file}"); shift 2 ;;
         --lcov) LCOV=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; echo >&2; usage >&2; exit 2 ;;
@@ -135,14 +139,17 @@ case "$(uname -s)" in
     Darwin)
         PLATFORM="macos"; LABEL="macOS"
         LLVM_COV=(xcrun llvm-cov)
-        export SWIFT_DEMANGLE="$(xcrun --find swift-demangle)"
+        SWIFT_DEMANGLE="$(xcrun --find swift-demangle)" \
+            || { echo "error: xcrun cannot find swift-demangle" >&2; exit 2; }
         ;;
     *)
         PLATFORM="linux"; LABEL="Linux"
         LLVM_COV=(llvm-cov)
-        export SWIFT_DEMANGLE="$(command -v swift-demangle)"
+        SWIFT_DEMANGLE="$(command -v swift-demangle)" \
+            || { echo "error: swift-demangle is not on the PATH" >&2; exit 2; }
         ;;
 esac
+export SWIFT_DEMANGLE
 for tool in swift python3; do
     command -v "$tool" > /dev/null || {
         echo "error: $tool is not installed; in a Claude cloud session, use --docker" >&2; exit 1
@@ -155,7 +162,16 @@ mkdir -p "$SCRATCH"
 
 echo "Running every test with coverage instrumentation on ${LABEL}…"
 swift test --scratch-path "$SCRATCH" --enable-code-coverage > "$LOG" 2>&1 || {
-    echo "build or tests failed: see $LOG" >&2; exit 1
+    # The log stays behind on the machine, which in CI is gone with the run:
+    # show the lines that say what failed, and how the run ended.
+    {
+        echo "build or tests failed: see $LOG"
+        echo "── what failed:"
+        grep -E 'error:|✘|failed|Fatal error' "$LOG" | head -n 60
+        echo "── the log's last lines:"
+        tail -n 15 "$LOG"
+    } >&2
+    exit 1
 }
 
 # SwiftPM merges the run's profiles and exports them as llvm-cov JSON, beside

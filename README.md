@@ -1,5 +1,9 @@
 # affected-tests
 
+[![Linux](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml/badge.svg?branch=main)](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml)
+[![macOS](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml/badge.svg?event=pull_request)](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml)
+[![Linux coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsnofla%2Fswift-affected-tests%2Fbadges%2Fcoverage-linux.json)](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml)
+
 Run only the tests that a change can affect, for SwiftPM packages using Swift Testing and/or XCTest.
 
 This is the **coarse first version**: it correlates *imports* with *tests*. It does no
@@ -132,12 +136,14 @@ Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
 
-Coverage must reach 90% of lines, regions and functions. Code follows the
+Coverage must reach 90% of lines, regions and functions. GitHub Actions checks
+it: on Linux for every push, on macOS for every pull request. Code follows the
 rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
 [AGENTS.md](AGENTS.md).
 
-Tested with Swift 6.2 on Linux, as a plugin and as a standalone tool, on a sample package mixing
-Swift Testing and XCTest. Not yet tested on macOS (plugin sandbox) or with Xcode-generated test IDs.
+Built and tested with Swift 6.2 on Linux and macOS by GitHub Actions. Run by hand on Linux, as a
+plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Not yet tested:
+the plugin inside SwiftPM's sandbox on macOS, and Xcode-generated test IDs.
 
 ## Ideas for the next version
 

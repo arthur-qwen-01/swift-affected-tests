@@ -1,0 +1,88 @@
+# Linux: builds the package with warnings as errors, runs every test while
+# measuring coverage against the floor in Scripts/coverage.sh (90% of lines,
+# regions and functions), and checks the rows. Items 10 and 16 of
+# TODOs-Archive.md.
+#
+# It runs on every push and on every pull request, in the swift:6.2 image that
+# Claude sessions use with Scripts/coverage.sh --docker, so the figures agree.
+# The pull request's run is named Linux, the check that main's ruleset
+# requires; a push's run is named Linux (push), so that the two never stand
+# for each other.
+#
+# After a push to main, a second job commits the line coverage to the badges
+# branch, which the README's coverage badge reads through shields.io. It is the
+# only job whose token may write.
+name: Linux
+
+on:
+  push:
+    # The badges branch holds only the badge, which the job below writes.
+    branches-ignore: [badges]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ github.event_name == 'pull_request' && 'Linux' || 'Linux (push)' }}
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 30
+    outputs:
+      badge: ${{ steps.badge.outputs.json }}
+    steps:
+      - name: Install python3
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # check-rows.py compares the rows with main and with every branch.
+          fetch-depth: 0
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build, warnings as errors
+        run: swift build -Xswiftc -warnings-as-errors
+      - name: Test and measure coverage
+        run: Scripts/coverage.sh --badge coverage-badge.json | tee coverage.txt
+      - name: Pass the badge on
+        id: badge
+        if: always()
+        run: |
+          if [[ -s coverage-badge.json ]]; then
+            echo "json=$(cat coverage-badge.json)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the rows
+        # A checkout has main only as origin/main, whatever it checks out.
+        run: python3 Docs/check-rows.py --base origin/main
+      - name: Summary
+        if: always()
+        run: Scripts/ci-summary.sh Linux coverage.txt >> "$GITHUB_STEP_SUMMARY"
+
+  badge:
+    name: Coverage badge
+    needs: linux
+    # Also after a failed run, so that a drop below the floor shows, in red.
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.linux.outputs.badge != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the coverage badge
+        env:
+          BADGE: ${{ needs.linux.outputs.badge }}
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/publish-badge.sh coverage-linux.json
