@@ -8,10 +8,28 @@ import PackagePlugin
 /// All arguments are forwarded to the tool.
 @main
 struct AffectedTestsPlugin: CommandPlugin {
+    struct ExitCode: Error, CustomStringConvertible {
+        var status: Int32
+
+        init(_ status: Int32) {
+            self.status = status
+        }
+
+        var description: String {
+            if self.status == 3 {
+                "no affected tests"
+            } else {
+                "affected-tests failed with exit code \(self.status)"
+            }
+        }
+    }
+
     func performCommand(context: PluginContext, arguments: [String]) async throws {
-        let modelURL = URL(fileURLWithPath: context.pluginWorkDirectory.appending("package-model.json").string)
-        try JSONSerialization.data(withJSONObject: model(of: context.package), options: [.prettyPrinted, .sortedKeys])
-            .write(to: modelURL)
+        let modelPath = context.pluginWorkDirectory.appending("package-model.json").string
+        let modelURL = URL(fileURLWithPath: modelPath)
+        let model = self.model(of: context.package)
+        let json = try JSONSerialization.data(withJSONObject: model, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: modelURL)
 
         let tool = try context.tool(named: "affected-tests")
         let process = Process()
@@ -20,46 +38,64 @@ struct AffectedTestsPlugin: CommandPlugin {
         try process.run()
         process.waitUntilExit()
         switch process.terminationStatus {
-        case 0: break
-        case 3: throw ExitCode(3)   // --format regex: nothing to run
+        case 0:
+            break
+        case 3:
+            // `--format regex` found nothing to run.
+            throw ExitCode(3)
         case let status:
             Diagnostics.error("affected-tests exited with status \(status)")
             throw ExitCode(status)
         }
     }
 
-    struct ExitCode: Error, CustomStringConvertible {
-        var status: Int32
-        init(_ s: Int32) { status = s }
-        var description: String { status == 3 ? "no affected tests" : "affected-tests failed with exit code \(status)" }
-    }
-
     /// Same shape as `PackageModel` in AffectedTestsCore.
     func model(of package: Package) -> [String: Any] {
-        var targets: [[String: Any]] = []
-        for target in package.targets {
-            guard let module = target as? SourceModuleTarget else { continue }
-            let kind: String
-            switch module.kind {
-            case .test: kind = "test"
-            case .executable: kind = "executable"
-            case .snippet: kind = "snippet"
-            case .macro: kind = "macro"
-            default: kind = "library"
-            }
-            let dependencies: [String] = target.dependencies.compactMap {
-                if case .target(let t) = $0 { return t.name }
-                return nil
-            }
-            targets.append([
-                "name": target.name,
-                "moduleName": module.moduleName,
-                "kind": kind,
-                "directory": target.directory.string,
-                "sources": module.sourceFiles.map { $0.path.string },
-                "dependencies": dependencies,
-            ])
+        let targets = package.targets.compactMap { target in
+            self.model(of: target)
         }
         return ["root": package.directory.string, "targets": targets]
+    }
+
+    /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
+    /// target without Swift sources, such as a binary target.
+    func model(of target: any Target) -> [String: Any]? {
+        guard let module = target as? SourceModuleTarget else {
+            return nil
+        }
+        let kind = switch module.kind {
+        case .test:
+            "test"
+        case .executable:
+            "executable"
+        case .snippet:
+            "snippet"
+        case .macro:
+            "macro"
+        default:
+            "library"
+        }
+        let dependencies = target.dependencies.compactMap { dependency in
+            Self.targetName(of: dependency)
+        }
+        let sources = module.sourceFiles.map { file in
+            file.path.string
+        }
+        return [
+            "name": target.name,
+            "moduleName": module.moduleName,
+            "kind": kind,
+            "directory": target.directory.string,
+            "sources": sources,
+            "dependencies": dependencies,
+        ]
+    }
+
+    /// The name of the target a dependency names, or nil for a product.
+    static func targetName(of dependency: TargetDependency) -> String? {
+        guard case .target(let target) = dependency else {
+            return nil
+        }
+        return target.name
     }
 }

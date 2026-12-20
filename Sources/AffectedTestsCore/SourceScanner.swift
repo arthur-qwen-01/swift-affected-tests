@@ -15,50 +15,92 @@ public struct SourceFacts: Equatable {
     public init() {}
 }
 
+
 /// A tolerant, regex-free scanner. It does not parse Swift: it removes comments and
 /// string literals, then looks at tokens and brace depth. Good enough to correlate
 /// imports and top-level test containers; not a compiler.
 public enum SourceScanner {
     public static func scan(_ source: String) -> SourceFacts {
-        let code = stripCommentsAndStrings(source)
+        let code = Self.stripCommentsAndStrings(source)
         var facts = SourceFacts()
-        facts.imports = imports(in: code)
-        scanDeclarations(code, into: &facts)
+        facts.imports = Self.imports(in: code)
+        Self.scanDeclarations(code, into: &facts)
         return facts
     }
 
     public static func scan(fileAt path: String) -> SourceFacts? {
-        guard let data = FileManager.default.contents(atPath: path) else { return nil }
-        return scan(String(decoding: data, as: UTF8.self))
+        guard let data = FileManager.default.contents(atPath: path) else {
+            return nil
+        }
+        let source = String(decoding: data, as: UTF8.self)
+        return Self.scan(source)
     }
 
     // MARK: Imports
 
     private static let importKinds: Set<String> = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func", "actor"]
 
+    private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
+
     static func imports(in code: String) -> Set<String> {
-        var result: Set<String> = []
-        for line in code.split(separator: "\n", omittingEmptySubsequences: true) {
-            var tokens = tokenize(String(line))[...]
-            // Skip attributes such as @testable, @_exported, @_implementationOnly, @preconcurrency.
-            while let first = tokens.first, first == "@" {
-                tokens = tokens.dropFirst()
-                if tokens.first.map(isIdentifier) == true { tokens = tokens.dropFirst() }
-                if tokens.first == "(" {
-                    while let t = tokens.first, t != ")" { tokens = tokens.dropFirst() }
-                    tokens = tokens.dropFirst()
-                }
-            }
-            // Access modifiers on imports (Swift 6): `public import Foo`, `internal import Foo`.
-            while let first = tokens.first, ["public", "package", "internal", "fileprivate", "private"].contains(first) {
-                tokens = tokens.dropFirst()
-            }
-            guard tokens.first == "import" else { continue }
-            tokens = tokens.dropFirst()
-            if let kind = tokens.first, importKinds.contains(kind) { tokens = tokens.dropFirst() }
-            if let module = tokens.first, isIdentifier(module) { result.insert(module) }
+        let lines = code.split(separator: "\n")
+        let modules = lines.compactMap { line in
+            Self.importedModule(onLine: String(line))
         }
-        return result
+        return Set(modules)
+    }
+
+    /// The module an `import` on this line names, or nil when the line imports
+    /// nothing. For `import struct Models.User`, this is `Models`.
+    static func importedModule(onLine line: String) -> String? {
+        let tokens = Self.tokenize(line)
+        let statement = Self.droppingAttributesAndModifiers(tokens[...])
+        guard statement.first == "import" else {
+            return nil
+        }
+        let path = Self.droppingImportKind(statement.dropFirst())
+        guard let module = path.first, Self.isIdentifier(module) else {
+            return nil
+        }
+        return module
+    }
+
+    /// The tokens after any leading attributes, such as `@testable`,
+    /// `@_spi(Internal)` and `@preconcurrency`, and access modifiers, such as
+    /// the `public` of Swift 6's `public import Foo`.
+    static func droppingAttributesAndModifiers(_ tokens: ArraySlice<String>) -> ArraySlice<String> {
+        var rest = tokens
+        while rest.first == "@" {
+            rest = Self.droppingAttribute(rest)
+        }
+        while let first = rest.first, Self.accessModifiers.contains(first) {
+            rest = rest.dropFirst()
+        }
+        return rest
+    }
+
+    /// The tokens after the attribute they start with: its `@`, its name and
+    /// any arguments in parentheses.
+    static func droppingAttribute(_ tokens: ArraySlice<String>) -> ArraySlice<String> {
+        let afterAt = tokens.dropFirst()
+        let hasName = afterAt.first.map(Self.isIdentifier) ?? false
+        let afterName = hasName ? afterAt.dropFirst() : afterAt
+        guard afterName.first == "(" else {
+            return afterName
+        }
+        let closing = afterName.drop { token in
+            token != ")"
+        }
+        return closing.dropFirst()
+    }
+
+    /// The tokens after the kind of a single-declaration import, such as the
+    /// `struct` of `import struct Models.User`.
+    static func droppingImportKind(_ tokens: ArraySlice<String>) -> ArraySlice<String> {
+        guard let first = tokens.first, Self.importKinds.contains(first) else {
+            return tokens
+        }
+        return tokens.dropFirst()
     }
 
     // MARK: Declarations
@@ -66,54 +108,58 @@ public enum SourceScanner {
     private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 
     static func scanDeclarations(_ code: String, into facts: inout SourceFacts) {
-        let tokens = tokenize(code)
+        let tokens = Self.tokenize(code)
+        // Each token with the one after it; the last with an empty string.
+        let nextTokens = Array(tokens.dropFirst()) + [""]
         var depth = 0
         var pendingTestAttribute = false
-        var seenTypes: Set<String> = []
-        var seenFunctions: Set<String> = []
-        var i = 0
-        while i < tokens.count {
-            let token = tokens[i]
+        for (token, next) in zip(tokens, nextTokens) {
             switch token {
-            case "{": depth += 1
-            case "}": depth = max(0, depth - 1)
-            case "@":
-                if i + 1 < tokens.count {
-                    let attr = tokens[i + 1]
-                    if attr == "Test" || attr == "Suite" { facts.declaresTests = true }
-                    if attr == "Test" && depth == 0 { pendingTestAttribute = true }
-                }
+            case "{":
+                depth += 1
+            case "}":
+                depth = max(0, depth - 1)
+            case "@" where next == "Test" && depth == 0:
+                facts.declaresTests = true
+                pendingTestAttribute = true
+            case "@" where next == "Test" || next == "Suite":
+                facts.declaresTests = true
             case "XCTestCase":
                 facts.declaresTests = true
-            case "func":
-                if i + 1 < tokens.count {
-                    let name = tokens[i + 1]
-                    if name.hasPrefix("test") { facts.declaresTests = true }
-                    if depth == 0 {
-                        if pendingTestAttribute, isIdentifier(name), seenFunctions.insert(name).inserted {
-                            facts.freeTestFunctions.append(name)
-                        }
-                        pendingTestAttribute = false
-                    }
-                }
+            case "func" where depth == 0 && pendingTestAttribute:
+                // A free function marked `@Test`.
+                Self.appendNew(next, to: &facts.freeTestFunctions)
+                pendingTestAttribute = false
+            case "func" where next.hasPrefix("test"):
+                facts.declaresTests = true
+            case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
+                // A top-level type or extension.
+                // - `class func` and `class var` can't occur at depth 0.
+                Self.appendNew(next, to: &facts.topLevelTypes)
+                pendingTestAttribute = false
+            case _ where depth == 0 && Self.typeKeywords.contains(token):
+                // Two type keywords in a row, which name no type.
+                pendingTestAttribute = false
             default:
-                if depth == 0, typeKeywords.contains(token), i + 1 < tokens.count {
-                    let name = tokens[i + 1]
-                    // `class func`/`class var` cannot occur at depth 0, so this is a declaration.
-                    if isIdentifier(name), !typeKeywords.contains(name), seenTypes.insert(name).inserted {
-                        facts.topLevelTypes.append(name)
-                    }
-                    pendingTestAttribute = false
-                }
+                break
             }
-            i += 1
         }
+    }
+
+    /// Appends `name` to `names` when it is an identifier not yet there.
+    static func appendNew(_ name: String, to names: inout [String]) {
+        guard Self.isIdentifier(name), !names.contains(name) else {
+            return
+        }
+        names.append(name)
     }
 
     // MARK: Lexing helpers
 
     static func isIdentifier(_ s: String) -> Bool {
-        guard let first = s.unicodeScalars.first else { return false }
+        guard let first = s.unicodeScalars.first else {
+            return false
+        }
         return first == "_" || CharacterSet.letters.contains(first) || first == "`"
     }
 
@@ -121,20 +167,28 @@ public enum SourceScanner {
     static func tokenize(_ code: String) -> [String] {
         var tokens: [String] = []
         var current = ""
+
         func flush() {
-            if !current.isEmpty { tokens.append(current); current = "" }
+            guard !current.isEmpty else {
+                return
+            }
+            tokens.append(current)
+            current = ""
         }
+
         for scalar in code.unicodeScalars {
-            if scalar == "_" || CharacterSet.alphanumerics.contains(scalar) {
+            switch scalar {
+            case "`":
+                // Drops the backticks of a backticked identifier, keeping its
+                // name.
+                break
+            case _ where scalar == "_" || CharacterSet.alphanumerics.contains(scalar):
                 current.unicodeScalars.append(scalar)
-            } else if scalar == "`" {
-                // Backticked identifiers: keep the name without backticks.
-                continue
-            } else {
+            case _ where CharacterSet.whitespacesAndNewlines.contains(scalar):
                 flush()
-                if !CharacterSet.whitespacesAndNewlines.contains(scalar) {
-                    tokens.append(String(scalar))
-                }
+            default:
+                flush()
+                tokens.append(String(scalar))
             }
         }
         flush()
@@ -150,87 +204,135 @@ public enum SourceScanner {
         out.reserveCapacity(s.count)
 
         enum Context {
-            case code(interpolationParens: Int?)   // nil: top level; n: inside \( … ) with n open parens
+            // nil: top level; n: inside \( … ) with n open parentheses.
+            case code(interpolationParens: Int?)
             case string(hashes: Int, multiline: Bool)
         }
         var stack: [Context] = [.code(interpolationParens: nil)]
         var i = 0
 
-        func at(_ offset: Int) -> Unicode.Scalar? { i + offset < s.count ? s[i + offset] : nil }
-        func blank(_ c: Unicode.Scalar) { out.append(c == "\n" ? "\n" : " ") }
+        func at(_ offset: Int) -> Unicode.Scalar? {
+            i + offset < s.count ? s[i + offset] : nil
+        }
+
+        func blanked(_ c: Unicode.Scalar) -> Unicode.Scalar {
+            c == "\n" ? "\n" : " "
+        }
+
+        // Copies the next scalar unchanged and moves past it.
+        func keep() {
+            out.append(s[i])
+            i += 1
+        }
+
+        // Blanks the next `count` scalars, or as many as are left, and moves
+        // past them.
+        func skip(_ count: Int) {
+            let end = min(i + count, s.count)
+            let blanks = s[i..<end].map(blanked)
+            out.append(contentsOf: blanks)
+            i = end
+        }
+
+        // Blanks a line comment, up to its newline.
+        func skipLineComment() {
+            let end = s[i...].firstIndex(of: "\n") ?? s.count
+            skip(end - i)
+        }
+
+        // Blanks a block comment, which may nest.
+        func skipBlockComment() {
+            var nesting = 0
+            repeat {
+                switch (s[i], at(1)) {
+                case ("/", "*"?):
+                    nesting += 1
+                    skip(2)
+                case ("*", "/"?):
+                    nesting -= 1
+                    skip(2)
+                default:
+                    skip(1)
+                }
+            } while i < s.count && nesting > 0
+        }
+
+        // The delimiter of a string literal that starts here, or nil when
+        // none does: its number of `#`s, and whether it is multiline.
+        func stringOpening() -> (hashes: Int, multiline: Bool)? {
+            let hashes = s[i...].prefix { c in c == "#" }.count
+            guard at(hashes) == "\"" else {
+                return nil
+            }
+            let multiline = at(hashes + 1) == "\"" && at(hashes + 2) == "\""
+            return (hashes, multiline)
+        }
+
+        // True when the scalars here start with `delimiter`.
+        func startsWith(_ delimiter: [Unicode.Scalar]) -> Bool {
+            s[i...].starts(with: delimiter)
+        }
+
+        // One step in code: a comment, the start of a string, the end of an
+        // interpolation, or a scalar kept as it is.
+        func stepInCode(interpolationParens parens: Int?) {
+            switch (s[i], at(1), stringOpening(), parens) {
+            case ("/", "/"?, _, _):
+                skipLineComment()
+            case ("/", "*"?, _, _):
+                skipBlockComment()
+            case (_, _, let opening?, _):
+                let quotes = opening.multiline ? 3 : 1
+                skip(opening.hashes + quotes)
+                stack.append(.string(hashes: opening.hashes, multiline: opening.multiline))
+            case ("(", _, _, let parens?):
+                stack[stack.count - 1] = .code(interpolationParens: parens + 1)
+                keep()
+            case (")", _, _, 0?):
+                // Closes the interpolation, back in its string.
+                stack.removeLast()
+                skip(1)
+            case (")", _, _, let parens?):
+                stack[stack.count - 1] = .code(interpolationParens: parens - 1)
+                keep()
+            default:
+                keep()
+            }
+        }
+
+        // One step in a string: an interpolation, an escape sequence, the end
+        // of the string, or a scalar blanked.
+        func stepInString(hashes: Int, multiline: Bool) {
+            let hashMarks = Array(repeating: Unicode.Scalar("#"), count: hashes)
+            let quotes = Array(repeating: Unicode.Scalar("\""), count: multiline ? 3 : 1)
+            let escape = startsWith(["\\"] + hashMarks)
+            switch s[i] {
+            case "\\" where escape && at(1 + hashes) == "(":
+                // Opens an interpolation, which is code up to its closing
+                // parenthesis.
+                skip(2 + hashes)
+                stack.append(.code(interpolationParens: 0))
+            case "\\" where escape:
+                // An escape sequence, blanked with the character it escapes.
+                skip(2 + hashes)
+            case "\"" where startsWith(quotes + hashMarks):
+                skip(quotes.count + hashes)
+                stack.removeLast()
+            case "\n" where !multiline:
+                // Ends a single-line string left open at the end of its line.
+                stack.removeLast()
+                skip(1)
+            default:
+                skip(1)
+            }
+        }
 
         while i < s.count {
-            let c = s[i]
             switch stack.last! {
             case .code(let parens):
-                if c == "/" && at(1) == "/" {
-                    while i < s.count && s[i] != "\n" { blank(s[i]); i += 1 }
-                    continue
-                }
-                if c == "/" && at(1) == "*" {
-                    var nesting = 0
-                    repeat {
-                        if s[i] == "/" && at(1) == "*" { nesting += 1; blank(s[i]); blank(s[i + 1]); i += 2; continue }
-                        if s[i] == "*" && at(1) == "/" { nesting -= 1; blank(s[i]); blank(s[i + 1]); i += 2; continue }
-                        blank(s[i]); i += 1
-                    } while i < s.count && nesting > 0
-                    continue
-                }
-                // String start: optional #'s then " or """.
-                var hashes = 0
-                while at(hashes) == "#" { hashes += 1 }
-                if at(hashes) == "\"" {
-                    let multiline = at(hashes + 1) == "\"" && at(hashes + 2) == "\""
-                    let openLength = hashes + (multiline ? 3 : 1)
-                    for _ in 0..<openLength { out.append(" ") }
-                    i += openLength
-                    stack.append(.string(hashes: hashes, multiline: multiline))
-                    continue
-                }
-                if let parens {
-                    if c == "(" { stack[stack.count - 1] = .code(interpolationParens: parens + 1) }
-                    if c == ")" {
-                        if parens == 0 { stack.removeLast(); out.append(" "); i += 1; continue }
-                        stack[stack.count - 1] = .code(interpolationParens: parens - 1)
-                    }
-                }
-                out.append(c)
-                i += 1
-
+                stepInCode(interpolationParens: parens)
             case .string(let hashes, let multiline):
-                if c == "\\" {
-                    var h = 0
-                    while h < hashes && at(1 + h) == "#" { h += 1 }
-                    if h == hashes {
-                        if at(1 + h) == "(" {
-                            for _ in 0..<(2 + h) { out.append(" ") }
-                            i += 2 + h
-                            stack.append(.code(interpolationParens: 0))
-                            continue
-                        }
-                        // Escape sequence: skip the escaped character too.
-                        for _ in 0..<(1 + h) { out.append(" ") }
-                        i += 1 + h
-                        if i < s.count { blank(s[i]); i += 1 }
-                        continue
-                    }
-                }
-                if c == "\"" {
-                    let quoteLength = multiline ? 3 : 1
-                    var closes = true
-                    for k in 0..<quoteLength where at(k) != "\"" { closes = false }
-                    for k in 0..<hashes where at(quoteLength + k) != "#" { closes = false }
-                    if closes {
-                        for _ in 0..<(quoteLength + hashes) { out.append(" ") }
-                        i += quoteLength + hashes
-                        stack.removeLast()
-                        continue
-                    }
-                }
-                // An unterminated single-line string ends at the newline.
-                if c == "\n" && !multiline { stack.removeLast() }
-                blank(c)
-                i += 1
+                stepInString(hashes: hashes, multiline: multiline)
             }
         }
         return String(out)

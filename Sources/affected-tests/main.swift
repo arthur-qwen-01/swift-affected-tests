@@ -32,6 +32,7 @@ EXIT CODES
   0 success, 1 error, 3 (only with --format regex) nothing to run.
 """
 
+
 struct Options {
     var base: String?
     var includeUncommitted = false
@@ -43,81 +44,146 @@ struct Options {
     var explain = false
 }
 
+
+/// Writes `text` and a newline to standard error.
+func printError(_ text: String) {
+    let line = text + "\n"
+    FileHandle.standardError.write(Data(line.utf8))
+}
+
+
 func fail(_ message: String) -> Never {
-    FileHandle.standardError.write(Data("error: \(message)\n".utf8))
+    printError("error: \(message)")
     exit(1)
 }
 
-func parse(_ args: [String]) -> Options {
-    var o = Options()
-    var it = args.makeIterator()
+
+func parse(_ arguments: [String]) -> Options {
+    var options = Options()
+    var iterator = arguments.makeIterator()
+
     func value(_ flag: String) -> String {
-        guard let v = it.next() else { fail("\(flag) needs a value") }
-        return v
+        guard let value = iterator.next() else {
+            fail("\(flag) needs a value")
+        }
+        return value
     }
-    while let arg = it.next() {
-        switch arg {
-        case "--base": o.base = value(arg)
-        case "--include-uncommitted": o.includeUncommitted = true
-        case "--changed-files": o.changedFilesPath = value(arg)
-        case "--package-path": o.packagePath = value(arg)
-        case "--model": o.modelPath = value(arg)
-        case "--run-all-on-unowned": o.runAllOnUnowned = true
-        case "--format": o.format = value(arg)
-        case "--explain": o.explain = true
-        case "-h", "--help": print(usage); exit(0)
-        default: fail("unknown argument \(arg)\n\n\(usage)")
+
+    while let argument = iterator.next() {
+        switch argument {
+        case "--base":
+            options.base = value(argument)
+        case "--include-uncommitted":
+            options.includeUncommitted = true
+        case "--changed-files":
+            options.changedFilesPath = value(argument)
+        case "--package-path":
+            options.packagePath = value(argument)
+        case "--model":
+            options.modelPath = value(argument)
+        case "--run-all-on-unowned":
+            options.runAllOnUnowned = true
+        case "--format":
+            options.format = format(value(argument))
+        case "--explain":
+            options.explain = true
+        case "-h", "--help":
+            print(usage)
+            exit(0)
+        default:
+            fail("unknown argument \(argument)\n\n\(usage)")
         }
     }
-    guard ["args", "regex", "json", "explain"].contains(o.format) else { fail("unknown format \(o.format)") }
-    return o
+    return options
 }
 
-let options = parse(Array(CommandLine.arguments.dropFirst()))
-let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
 
-do {
-    let model: PackageModel
-    if let modelPath = options.modelPath {
-        guard let data = FileManager.default.contents(atPath: modelPath) else { fail("cannot read \(modelPath)") }
-        model = try JSONDecoder().decode(PackageModel.self, from: data)
-    } else {
-        model = try PackageModel.describe(packageAt: packagePath)
+/// The value of `--format`, when it names a format the tool knows.
+func format(_ value: String) -> String {
+    guard ["args", "regex", "json", "explain"].contains(value) else {
+        fail("unknown format \(value)")
     }
+    return value
+}
 
-    let changed: [String]
-    if let path = options.changedFilesPath {
-        let data = path == "-" ? FileHandle.standardInput.readDataToEndOfFile() : (FileManager.default.contents(atPath: path) ?? Data())
-        changed = String(decoding: data, as: UTF8.self)
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .map { $0.hasPrefix("/") ? $0 : model.root + "/" + $0 }
-    } else {
-        changed = try Git.changedFiles(
+
+/// The package model: from `--model` when given, otherwise from
+/// `swift package describe`.
+func loadModel(_ options: Options, packagePath: String) throws -> PackageModel {
+    guard let modelPath = options.modelPath else {
+        return try PackageModel.describe(packageAt: packagePath)
+    }
+    guard let data = FileManager.default.contents(atPath: modelPath) else {
+        fail("cannot read \(modelPath)")
+    }
+    return try JSONDecoder().decode(PackageModel.self, from: data)
+}
+
+
+/// The changed files: from `--changed-files` when given, otherwise from git.
+/// Relative paths from `--changed-files` are resolved against the package root.
+func changedFiles(_ options: Options, packagePath: String, model: PackageModel) throws -> [String] {
+    guard let path = options.changedFilesPath else {
+        return try Git.changedFiles(
             in: packagePath,
             base: options.base ?? "HEAD",
             includeUncommitted: options.includeUncommitted || options.base == nil
         )
     }
+    let data = if path == "-" {
+        FileHandle.standardInput.readDataToEndOfFile()
+    } else {
+        FileManager.default.contents(atPath: path) ?? Data()
+    }
+    let text = String(decoding: data, as: UTF8.self)
+    let lines = text.split(whereSeparator: \.isNewline).map { line in
+        line.trimmingCharacters(in: .whitespaces)
+    }
+    let paths = lines.filter { line in
+        !line.isEmpty
+    }
+    return paths.map { path in
+        path.hasPrefix("/") ? path : model.root + "/" + path
+    }
+}
 
+
+/// The lines to print for `format`.
+func output(of selection: Selection, format: String) throws -> [String] {
+    switch format {
+    case "regex":
+        return [selection.filterRegex].compactMap { $0 }
+    case "json":
+        return [try selection.json()]
+    case "explain":
+        return [selection.explanation]
+    default:
+        return selection.swiftTestArguments
+    }
+}
+
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let options = parse(arguments)
+let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
+
+do {
+    let model = try loadModel(options, packagePath: packagePath)
+    let changed = try changedFiles(options, packagePath: packagePath, model: model)
     var selectorOptions = SelectorOptions()
     selectorOptions.runAllOnUnownedFiles = options.runAllOnUnowned
-    let selection = Selector(model: model, options: selectorOptions).select(changedFiles: changed)
-
+    let selector = Selector(model: model, options: selectorOptions)
+    let selection = selector.select(changedFiles: changed)
     if options.explain {
-        FileHandle.standardError.write(Data((selection.explanation + "\n").utf8))
+        printError(selection.explanation)
     }
-    switch options.format {
-    case "regex":
-        if let regex = selection.filterRegex { print(regex) }
-        if selection.runsNothing { exit(3) }
-    case "json":
-        print(try selection.json())
-    case "explain":
-        print(selection.explanation)
-    default:
-        for argument in selection.swiftTestArguments { print(argument) }
+    for line in try output(of: selection, format: options.format) {
+        print(line)
+    }
+    // Exits with 3 when `--format regex` has nothing to run, so a script can
+    // tell "nothing" from "everything", which both print nothing.
+    if options.format == "regex" && selection.runsNothing {
+        exit(3)
     }
 } catch {
     fail("\(error)")

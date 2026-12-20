@@ -7,69 +7,118 @@ extension Selection {
     /// Test identifiers look like `Module.Type/test()` (Swift Testing),
     /// `Module.Type/testX` (XCTest) and `Module.freeFunction()` (Swift Testing).
     public var filterRegex: String? {
-        guard runAllReason == nil, !testTargets.isEmpty else { return nil }
-        var alternatives: [String] = []
-        for t in testTargets {
-            let module = NSRegularExpression.escapedPattern(for: t.moduleName)
-            if t.all {
-                alternatives.append("^\(module)\\.")
-                continue
-            }
-            if !t.types.isEmpty {
-                let names = t.types.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-                alternatives.append("^\(module)\\.(?:\(names))/")
-            }
-            if !t.functions.isEmpty {
-                let names = t.functions.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-                alternatives.append("^\(module)\\.(?:\(names))\\(")
-            }
+        guard self.runAllReason == nil, !self.testTargets.isEmpty else {
+            return nil
         }
+        let alternatives = self.testTargets.flatMap(\.filterAlternatives)
         return alternatives.joined(separator: "|")
     }
 
     /// Arguments to pass to `swift test`, one per element.
     /// Empty means "run everything"; `--skip .*` means "run nothing".
     public var swiftTestArguments: [String] {
-        if runAllReason != nil { return [] }
-        if let regex = filterRegex { return ["--filter", regex] }
-        return ["--skip", ".*"]
+        guard self.runAllReason == nil else {
+            return []
+        }
+        guard let regex = self.filterRegex else {
+            return ["--skip", ".*"]
+        }
+        return ["--filter", regex]
     }
 
     /// A human-readable explanation.
     public var explanation: String {
-        var lines: [String] = []
-        if let reason = runAllReason {
-            lines.append("Run all tests: \(reason).")
-        } else if runsNothing {
-            lines.append("No tests affected.")
+        let summary: String? = if let reason = self.runAllReason {
+            "Run all tests: \(reason)."
+        } else if self.runsNothing {
+            "No tests affected."
+        } else {
+            nil
         }
-        if !changedModules.isEmpty { lines.append("Changed modules: \(changedModules.joined(separator: ", "))") }
-        let dependents = affectedModules.filter { !changedModules.contains($0) }
-        if !dependents.isEmpty { lines.append("Affected through dependencies: \(dependents.joined(separator: ", "))") }
-        for t in testTargets {
-            if t.all {
-                lines.append("\(t.target): all tests")
-            } else {
-                let items = t.types + t.functions.map { $0 + "()" }
-                lines.append("\(t.target): \(items.joined(separator: ", "))")
-            }
-            for r in t.reasons { lines.append("  - \(r)") }
+        let dependents = self.affectedModules.filter { module in
+            !self.changedModules.contains(module)
         }
-        if !ignoredFiles.isEmpty {
-            let shown = ignoredFiles.prefix(10).joined(separator: ", ")
-            let more = ignoredFiles.count > 10 ? " and \(ignoredFiles.count - 10) more" : ""
-            lines.append("Ignored (no target): \(shown)\(more)")
-        }
+        let header = [
+            summary,
+            Self.line("Changed modules", listing: self.changedModules),
+            Self.line("Affected through dependencies", listing: dependents),
+        ]
+        let targets = self.testTargets.flatMap(\.explanation)
+        let footer = [self.ignoredFilesLine]
+        let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
+    }
+
+    /// The line that lists the ignored files, up to ten of them, or nil when
+    /// there are none.
+    var ignoredFilesLine: String? {
+        guard !self.ignoredFiles.isEmpty else {
+            return nil
+        }
+        let shown = self.ignoredFiles.prefix(10).joined(separator: ", ")
+        let hidden = self.ignoredFiles.count - 10
+        let more = hidden > 0 ? " and \(hidden) more" : ""
+        return "Ignored (no target): \(shown)\(more)"
+    }
+
+    /// "`label`: `items`", or nil when there are no items.
+    static func line(_ label: String, listing items: [String]) -> String? {
+        guard !items.isEmpty else {
+            return nil
+        }
+        let list = items.joined(separator: ", ")
+        return "\(label): \(list)"
     }
 
     public func json() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var object = try JSONSerialization.jsonObject(with: encoder.encode(self)) as! [String: Any]
-        object["filter"] = filterRegex ?? NSNull()
-        object["swiftTestArguments"] = swiftTestArguments
+        let encoded = try encoder.encode(self)
+        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        object["filter"] = self.filterRegex ?? NSNull()
+        object["swiftTestArguments"] = self.swiftTestArguments
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+
+extension Selection.TestTargetSelection {
+    /// The alternatives of the filter regex that select this target's tests.
+    var filterAlternatives: [String] {
+        let module = NSRegularExpression.escapedPattern(for: self.moduleName)
+        guard !self.all else {
+            return ["^\(module)\\."]
+        }
+        let suites = Self.alternation(of: self.types).map { names in
+            "^\(module)\\.(?:\(names))/"
+        }
+        let functions = Self.alternation(of: self.functions).map { names in
+            "^\(module)\\.(?:\(names))\\("
+        }
+        return [suites, functions].compactMap { $0 }
+    }
+
+    /// The target's lines in the explanation: what runs, then why.
+    var explanation: [String] {
+        let calls = self.functions.map { function in
+            function + "()"
+        }
+        let items = (self.types + calls).joined(separator: ", ")
+        let runs = self.all ? "all tests" : items
+        let reasons = self.reasons.map { reason in
+            "  - \(reason)"
+        }
+        return ["\(self.target): \(runs)"] + reasons
+    }
+
+    /// `names` escaped for a regex and joined by `|`, or nil when there are
+    /// none.
+    static func alternation(of names: [String]) -> String? {
+        guard !names.isEmpty else {
+            return nil
+        }
+        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
+        return escaped.joined(separator: "|")
     }
 }
