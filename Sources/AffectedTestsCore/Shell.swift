@@ -5,8 +5,7 @@ public enum Git {
     /// uncommitted and untracked files. Returns absolute paths.
     public static func changedFiles(in directory: String, base: String, includeUncommitted: Bool) throws -> [String] {
         let git = ["git", "--no-optional-locks"]
-        let topLevel = try Shell.run(git + ["rev-parse", "--show-toplevel"], in: directory)
-        let top = topLevel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let top = try Self.topLevel(of: directory)
         // Asks for names ending in NUL.
         // - Otherwise git quotes a name with a non-ASCII character or a
         //   double quote, and escapes those characters.
@@ -24,6 +23,13 @@ public enum Git {
         return paths.filter { path in
             seen.insert(path).inserted
         }
+    }
+
+    /// The top level of the git working tree that holds `directory`. Throws
+    /// when `directory` is in none.
+    public static func topLevel(of directory: String) throws -> String {
+        let output = try Shell.run(["git", "--no-optional-locks", "rev-parse", "--show-toplevel"], in: directory)
+        return output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The names in the output of a git command run with `-z`.

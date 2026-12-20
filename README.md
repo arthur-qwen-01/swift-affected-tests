@@ -119,8 +119,10 @@ Other formats:
 ### Other inputs
 
 - `--changed-files <file>` or `--changed-files -` (stdin): supply the changed paths yourself, e.g. from
-  your CI provider. Relative paths are resolved against the package root. A file that can't be read
-  is an error (exit 1); an empty one means nothing changed.
+  your CI provider. Relative paths are resolved against the top level of the git repository that holds
+  the package, as `git diff --name-only` and CI providers give them, so a package in a subdirectory of
+  its repository works too; outside git, against the package root. A file that can't be read is an
+  error (exit 1); an empty one means nothing changed.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
 
 ## Known limits of the import heuristic
