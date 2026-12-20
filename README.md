@@ -61,6 +61,10 @@ swift package affected-tests --base origin/main --explain
 If the plugin sandbox (macOS) blocks `git`, add `--disable-sandbox`:
 `swift package --disable-sandbox affected-tests …`
 
+SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
+ends with. So `--format regex`'s exit status 3, "no tests are affected", comes
+out of the plugin as 1, like an error (measured with Swift 6.2.4 on Linux).
+
 ### As a standalone tool
 
 ```sh
@@ -99,7 +103,9 @@ swift test "${args[@]}"
 Other formats:
 
 - `--format regex`: just the regex; prints nothing and exits **3** when no tests are affected,
-  prints nothing and exits 0 when everything must run.
+  prints nothing and exits 0 when everything must run. Through the plugin, SwiftPM turns the 3
+  into **1**, the status of any error, and prints `error: no affected tests`; run the tool
+  directly where a script needs to tell the two apart.
 - `--format json`: the full selection, with reasons per test target.
 - `--format explain` / `--explain`: a human-readable explanation (`--explain` writes it to stderr).
 

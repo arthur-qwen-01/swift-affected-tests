@@ -26,6 +26,8 @@ struct AffectedTestsPlugin: CommandPlugin {
             break
         case 3:
             // `--format regex` found nothing to run.
+            // - SwiftPM exits with 1 for any plugin that fails, whatever its
+            //   status, so only this error's message tells it from an error.
             throw ExitCode(3)
         case let status:
             Diagnostics.error("affected-tests exited with status \(status)")
