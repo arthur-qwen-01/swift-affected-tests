@@ -27,6 +27,9 @@ public enum Command {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let model = try Self.loadModel(options, packagePath: packagePath)
         let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
+        if let warning = Self.warning(options, changedFiles: changed, model: model) {
+            console.writeError(warning)
+        }
         let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
         let selector = Selector(model: model, options: selectorOptions)
         let selection = selector.select(changedFiles: changed)
@@ -76,6 +79,20 @@ public enum Command {
         return paths.map { path in
             path.hasPrefix("/") ? path : base + "/" + path
         }
+    }
+
+    /// A warning when a `--changed-files` list names paths and none of them
+    /// is inside the package: they may be relative to another directory, or
+    /// come from another checkout. The files git reports get none, since git
+    /// names them from its own top level, and a change outside the package
+    /// is an ordinary reason for selecting nothing.
+    static func warning(_ options: Options, changedFiles: [String], model: PackageModel) -> String? {
+        guard options.changedFilesPath != nil, !changedFiles.isEmpty, !changedFiles.contains(where: model.contains) else {
+            return nil
+        }
+        let root = model.normalized().root
+        let base = Self.base(ofChangedFiles: model)
+        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(root); relative paths are read from \(base)"
     }
 
     /// What relative paths in `--changed-files` are relative to: the top
