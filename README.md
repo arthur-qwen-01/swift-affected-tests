@@ -33,6 +33,7 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
+| Selected file declaring a type inside another type, or extending a dotted name (`extension A.B`) | run the **whole test target** |
 | File outside every target (README, CI config, …) | ignored, or run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |
 

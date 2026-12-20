@@ -34,6 +34,39 @@ import Testing
         #expect(facts.topLevelTypes == ["AddTests", "Outer", "LegacyTests"])
         #expect(facts.freeTestFunctions == ["freeTest", "onMain"])
         #expect(facts.declaresTests)
+        #expect(facts.declaresNestedTypes)
+    }
+
+    @Test func flagsTypesDeclaredInsideOtherTypes() {
+        let nested = SourceScanner.scan("""
+        enum Parent {
+            @Suite struct Child { @Test func something() {} }
+        }
+        """)
+        #expect(nested.declaresNestedTypes)
+
+        let flat = SourceScanner.scan("""
+        @Suite struct AddTests { @Test func adds() {} }
+        extension AddTests { @Test func more() {} }
+        """)
+        #expect(!flat.declaresNestedTypes)
+    }
+
+    @Test func flagsExtensionsOfDottedNames() {
+        #expect(SourceScanner.scan("extension Outer.Inner {}").declaresNestedTypes)
+        #expect(SourceScanner.scan("extension Outer.Inner.Deeper {}").declaresNestedTypes)
+        #expect(!SourceScanner.scan("extension AddTests {}").declaresNestedTypes)
+    }
+
+    @Test func memberDeclarationsDoNotSetTheFlag() {
+        let facts = SourceScanner.scan("""
+        final class LegacyTests: XCTestCase {
+            class func make() {}
+            var computed: Int { 1 }
+            func testX() {}
+        }
+        """)
+        #expect(!facts.declaresNestedTypes)
     }
 
     @Test func ignoresBracesInStringsAndComments() {
