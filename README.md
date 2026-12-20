@@ -106,7 +106,8 @@ Other formats:
 ### Other inputs
 
 - `--changed-files <file>` or `--changed-files -` (stdin): supply the changed paths yourself, e.g. from
-  your CI provider. Relative paths are resolved against the package root.
+  your CI provider. Relative paths are resolved against the package root. A file that can't be read
+  is an error (exit 1); an empty one means nothing changed.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
 
 ## Known limits of the import heuristic
@@ -131,7 +132,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 67 Swift Testing tests
+swift test             # 69 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
