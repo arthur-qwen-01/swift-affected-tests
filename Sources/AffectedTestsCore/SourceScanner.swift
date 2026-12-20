@@ -335,7 +335,7 @@ public enum SourceScanner {
 
 
 /// What a lightweight, syntax-only scan of one Swift file finds.
-public struct SourceFacts: Equatable {
+public struct SourceFacts: Equatable, Sendable {
     public init(
         imports: Set<String>,
         topLevelTypes: [String],

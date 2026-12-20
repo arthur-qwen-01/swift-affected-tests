@@ -6,12 +6,12 @@ import Foundation
 /// 2. Changed source targets, and all targets that depend on them, are "affected".
 /// 3. A test file is selected when it imports an affected module, or when it changed itself.
 /// 4. A selected file contributes its top-level types and `@Test` functions to the filter.
-public struct Selector {
+public struct Selector: Sendable {
     /// - Parameter readFile: reads a file; `SourceScanner.scan(fileAt:)` when nil.
     public init(
         model: PackageModel,
         options: SelectorOptions = .init(),
-        readFile: ((String) -> SourceFacts?)? = nil
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
         self.model = model.normalized()
         self.options = options
@@ -228,11 +228,11 @@ public struct Selector {
     public let model: PackageModel
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
-    public let readFile: (String) -> SourceFacts?
+    public let readFile: @Sendable (String) -> SourceFacts?
 }
 
 
-public struct SelectorOptions {
+public struct SelectorOptions: Sendable {
     public init(
         runAllOnUnownedFiles: Bool = false,
         runAllFiles: [String] = ["Package.swift", "Package.resolved"]
@@ -249,8 +249,8 @@ public struct SelectorOptions {
 
 
 /// The result of selecting tests for a set of changed files.
-public struct Selection: Codable, Equatable {
-    public struct TestTargetSelection: Codable, Equatable {
+public struct Selection: Codable, Equatable, Sendable {
+    public struct TestTargetSelection: Codable, Equatable, Sendable {
         public init(
             target: String,
             moduleName: String,

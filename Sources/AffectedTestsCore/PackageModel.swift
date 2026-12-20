@@ -1,12 +1,12 @@
 import Foundation
 
 /// The parts of a SwiftPM package that test selection needs.
-public struct PackageModel: Codable, Equatable {
-    public enum Kind: String, Codable {
+public struct PackageModel: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case library, executable, test, macro, plugin, snippet, other
     }
 
-    public struct Target: Codable, Equatable {
+    public struct Target: Codable, Equatable, Sendable {
         public init(
             name: String,
             moduleName: String,
