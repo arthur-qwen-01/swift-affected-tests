@@ -29,6 +29,17 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test(arguments: [[], ["--scanner", "syntax"], ["--scanner", "token"]])
+    func eachScannerFindsTheImporters(arguments: [String]) throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "Sources/Core/Core.swift", arguments)
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+    }
+
     @Test func aManifestChangeRunsEverything() throws {
         let package = try Self.package()
         defer {

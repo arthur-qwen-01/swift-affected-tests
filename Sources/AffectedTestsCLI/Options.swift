@@ -18,7 +18,8 @@ struct Options: Equatable {
         modelPath: String?,
         runAllOnUnowned: Bool,
         format: String,
-        explain: Bool
+        explain: Bool,
+        scanner: String
     ) {
         self.base = base
         self.includeUncommitted = includeUncommitted
@@ -28,6 +29,7 @@ struct Options: Equatable {
         self.runAllOnUnowned = runAllOnUnowned
         self.format = format
         self.explain = explain
+        self.scanner = scanner
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
@@ -56,6 +58,8 @@ struct Options: Equatable {
                 values[argument] = try value(argument)
             case "--format":
                 values[argument] = try Self.format(value(argument))
+            case "--scanner":
+                values[argument] = try Self.scanner(value(argument))
             case "--include-uncommitted", "--run-all-on-unowned", "--explain":
                 flags.insert(argument)
             default:
@@ -70,7 +74,8 @@ struct Options: Equatable {
             modelPath: values["--model"],
             runAllOnUnowned: flags.contains("--run-all-on-unowned"),
             format: values["--format"] ?? "args",
-            explain: flags.contains("--explain")
+            explain: flags.contains("--explain"),
+            scanner: values["--scanner"] ?? "syntax"
         )
         return .run(options)
     }
@@ -83,6 +88,14 @@ struct Options: Equatable {
         return value
     }
 
+    /// The value of `--scanner`, when it names a scanner the tool knows.
+    static func scanner(_ value: String) throws -> String {
+        guard ["syntax", "token"].contains(value) else {
+            throw CommandError("unknown scanner \(value)")
+        }
+        return value
+    }
+
     let base: String?
     let includeUncommitted: Bool
     let changedFilesPath: String?
@@ -91,6 +104,7 @@ struct Options: Equatable {
     let runAllOnUnowned: Bool
     let format: String
     let explain: Bool
+    let scanner: String
 
     /// The text `--help` prints.
     static let usage = """
@@ -113,6 +127,9 @@ struct Options: Equatable {
 
     SELECTION
       --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.
+      --scanner syntax          (default) Read each Swift file's imports and tests from its syntax
+                                tree, as SwiftParser parses it.
+      --scanner token           Read them from its tokens, with no parser.
 
     OUTPUT
       --format args             (default) One `swift test` argument per line: nothing = run all,
