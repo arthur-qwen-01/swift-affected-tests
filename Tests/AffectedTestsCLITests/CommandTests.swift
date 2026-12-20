@@ -141,8 +141,11 @@ import Testing
             repository.remove()
         }
         _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        // The root as the model gives it, and the top level as git does.
+        // - On macOS the two can differ in spelling, as /var and
+        //   /private/var.
+        let root = repository.path(of: "tools/affected")
         let top = try Git.topLevel(of: repository.path)
-        let root = top + "/tools/affected"
         let run = try Self.run(repository, changing: "Sources/Core/Core.swift\nREADME.md")
         #expect(run.status == 0)
         #expect(run.output == ["--skip", ".*"])

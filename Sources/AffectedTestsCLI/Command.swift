@@ -90,9 +90,8 @@ public enum Command {
         guard options.changedFilesPath != nil, !changedFiles.isEmpty, !changedFiles.contains(where: model.contains) else {
             return nil
         }
-        let root = model.normalized().root
         let base = Self.base(ofChangedFiles: model)
-        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(root); relative paths are read from \(base)"
+        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(model.root); relative paths are read from \(base)"
     }
 
     /// What relative paths in `--changed-files` are relative to: the top
