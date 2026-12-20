@@ -14,9 +14,17 @@ extension Selection {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let encoded = try encoder.encode(self)
-        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
-        object["filter"] = self.filterRegex ?? NSNull()
-        object["swiftTestArguments"] = self.swiftTestArguments
+        let decoded = try JSONSerialization.jsonObject(with: encoded)
+        guard let fields = decoded as? [String: Any] else {
+            throw SelectionEncodingError()
+        }
+        let derived: [String: Any] = [
+            "filter": self.filterRegex ?? NSNull(),
+            "swiftTestArguments": self.swiftTestArguments,
+        ]
+        let object = fields.merging(derived) { _, new in
+            new
+        }
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
@@ -120,5 +128,15 @@ extension Selection.TestTargetSelection {
             "  - \(reason)"
         }
         return ["\(self.target): \(runs)"] + reasons
+    }
+}
+
+
+/// Thrown when a selection does not encode as a JSON object.
+public struct SelectionEncodingError: Error, CustomStringConvertible {
+    public init() {}
+
+    public var description: String {
+        "a selection did not encode as a JSON object"
     }
 }

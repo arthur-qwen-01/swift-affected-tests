@@ -77,6 +77,28 @@ import Testing
         #expect(s.changedModules == ["Core"])
     }
 
+    @Test func optionsDefaultToTheManifestsAndIgnoringUnownedFiles() {
+        let options = SelectorOptions()
+        #expect(!options.runAllOnUnownedFiles)
+        #expect(options.runAllFiles == ["Package.swift", "Package.resolved"])
+    }
+
+    @Test func selectorReadsTestFilesFromDiskByDefault() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let source = try directory.write("public let core = 1\n", to: "Sources/Core/Core.swift")
+        let test = try directory.write("import Testing\nimport Core\n@Test func core() {}\n", to: "Tests/CoreTests/CoreTests.swift")
+        let targets: [PackageModel.Target] = [
+            .init(name: "Core", moduleName: "Core", kind: .library, directory: directory.path(of: "Sources/Core"), sources: [source], dependencies: []),
+            .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test], dependencies: ["Core"]),
+        ]
+        let selector = Selector(model: PackageModel(root: directory.path, targets: targets))
+        let selection = selector.select(changedFiles: [source])
+        #expect(selection.filterRegex == #"^CoreTests\.(?:core)\("#)
+    }
+
     static let root = "/pkg"
     static let model = PackageModel(
         root: Self.root,

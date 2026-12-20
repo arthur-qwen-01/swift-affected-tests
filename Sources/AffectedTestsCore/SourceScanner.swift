@@ -339,8 +339,8 @@ public enum SourceScanner {
             }
         }
 
-        while i < s.count {
-            switch stack.last! {
+        while i < s.count, let context = stack.last {
+            switch context {
             case .code(let parens):
                 stepInCode(interpolationParens: parens)
             case .string(let hashes, let multiline):

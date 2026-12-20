@@ -127,7 +127,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test   # 13 Swift Testing tests for the scanner and selector
+swift test   # 43 Swift Testing tests
 ```
 
 Code follows the rules in [CONVENTIONS.md](CONVENTIONS.md).

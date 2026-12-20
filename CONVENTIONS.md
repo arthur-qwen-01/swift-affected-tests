@@ -57,9 +57,13 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [One step per expression](#one-step-per-expression)
   - [A conversion is bound on a line of its own](#a-conversion-is-bound-on-a-line-of-its-own)
   - [A long ternary is an `if … else` expression over several lines](#a-long-ternary-is-an-if--else-expression-over-several-lines)
+- [Optionals and errors](#optionals-and-errors)
+  - [Force unwrapping is allowed only very seldom](#force-unwrapping-is-allowed-only-very-seldom)
 - [Loops](#loops)
   - [A value-building loop is `map`, `flatMap` or `reduce(into:)`](#a-value-building-loop-is-map-flatmap-or-reduceinto)
   - [A loop's body stays shallow](#a-loops-body-stays-shallow)
+- [Tests](#tests)
+  - [Every public initializer, method and computed property has a test that calls it](#every-public-initializer-method-and-computed-property-has-a-test-that-calls-it)
 - [Left out](#left-out)
 
 ## Formatting
@@ -119,8 +123,8 @@ helps the reader, and keep it whole where it reads at a glance.
 column forces breaks in the middle of a phrase and hides the shape of the code;
 and editors wrap soft, so a fixed column adds churn whenever a name changes.
 This document is the exception: its prose is wrapped at 80 columns, so that it
-reads the same in a terminal. The links in its contents, the commands and the
-counter-examples quoted as the code was are left whole.
+reads the same in a terminal. Its headings, the links in its contents, the
+commands and the counter-examples quoted as the code was are left whole.
 
 ### A list that breaks puts one item on each line
 
@@ -746,6 +750,44 @@ var description: String { status == 3 ? "no affected tests" : "affected-tests fa
 **Check:** `grep -rnE '[^?]\? .* : ' Sources Plugins Tests` lists the ternaries;
 which arms are long is read by hand.
 
+## Optionals and errors
+
+### Force unwrapping is allowed only very seldom
+
+Don't force unwrap: no `!` after an optional, no `as!`, no `try!` and no
+implicitly unwrapped optional (`T!`). A method that throws throws instead, a
+method that returns an optional returns `nil`, and otherwise a `guard let`
+names the case where the value is missing. Where a value can truly never be
+missing and handling it would cost more than it gives, a force unwrap is the
+exception: a `//` comment at that place says why it can't fail, and this rule
+lists it. Today there are none. In a test, `try #require(…)` unwraps.
+
+**Why:** in the Maintainer's words, from the review of pull request #1:
+"remove force unwrap. method throws!" A force unwrap that fails stops the
+process with no message the caller can act on, where a thrown error reaches the
+caller, and from `main.swift` the user, with what went wrong.
+
+```swift
+// Example: `Selection.json()`
+let decoded = try JSONSerialization.jsonObject(with: encoded)
+guard let fields = decoded as? [String: Any] else {
+    throw SelectionEncodingError()
+}
+
+// Counter-example: the same method, before
+var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+
+// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+while i < s.count, let context = stack.last {
+
+// Counter-example: the same loop, before
+while i < s.count {
+    switch stack.last! {
+```
+
+**Check:** `grep -rnE 'as!|try!|[A-Za-z0-9_)\]]!' Sources Plugins Tests`,
+`!=` left out, finds nothing.
+
 ## Loops
 
 ### A value-building loop is `map`, `flatMap` or `reduce(into:)`
@@ -793,6 +835,36 @@ while i < s.count {
 
 The counter-example is the same loop before: one `switch` whose cases held
 `if`s, `while`s and a `repeat` up to four levels deep.
+
+## Tests
+
+Coverage rules are to follow; until then, this one.
+
+### Every public initializer, method and computed property has a test that calls it
+
+A test calls each public initializer, method and computed property directly,
+not only through other code. A stored property is covered by the tests that
+read it. Internal code may be tested too, through `@testable import`, as
+`PathsTests` tests `Paths`; it doesn't become public for that.
+
+**Why:** in the Maintainer's words, from the review of pull request #1:
+"Check if there's test that involves the `normalize`. If not … add tests."
+Code that a test reaches only through other code is tested only for the inputs
+that code happens to pass: `Paths.normalize(_:)` was called by every selector
+test, but none of them gave it a symlink.
+
+```swift
+// Example: `PackageModelTests`
+@Test func targetNamedFindsATargetByItsName() {
+    let target = PackageModel.Target(name: "Core", /* … */)
+    let model = PackageModel(root: "/pkg", targets: [target])
+    #expect(model.target(named: "Core") == target)
+    #expect(model.target(named: "Missing") == nil)
+}
+```
+
+**Check:** no command lists what a test calls directly, so this is kept by
+reading.
 
 ## Left out
 
