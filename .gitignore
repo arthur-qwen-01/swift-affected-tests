@@ -1,2 +1,4 @@
 .build/
 .swiftpm/
+Docs/qwen_analysis.md
+Docs/fix_for_stuff.md
