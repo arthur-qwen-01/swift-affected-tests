@@ -1,5 +1,6 @@
 @testable import AffectedTestsCore
 import Foundation
+import TestSupport
 import Testing
 
 @Suite struct PathsTests {

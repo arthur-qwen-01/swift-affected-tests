@@ -3,8 +3,8 @@ import Foundation
 /// A new, empty directory under the system's temporary directory, for one
 /// test. Its path has its symlinks resolved, as `Paths.normalize(_:)` resolves
 /// them.
-struct TemporaryDirectory {
-    init() throws {
+public struct TemporaryDirectory {
+    public init() throws {
         let base = FileManager.default.temporaryDirectory
         let url = base.appendingPathComponent("affected-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -15,7 +15,7 @@ struct TemporaryDirectory {
     /// Writes `contents` to `relative`, creating the directories it needs, and
     /// returns its absolute path.
     @discardableResult
-    func write(_ contents: String, to relative: String) throws -> String {
+    public func write(_ contents: String, to relative: String) throws -> String {
         let path = self.path(of: relative)
         let url = URL(fileURLWithPath: path)
         let directory = url.deletingLastPathComponent()
@@ -25,14 +25,14 @@ struct TemporaryDirectory {
     }
 
     /// The absolute path of `relative` in this directory.
-    func path(of relative: String) -> String {
+    public func path(of relative: String) -> String {
         self.path + "/" + relative
     }
 
     /// Removes the directory and everything in it.
-    func remove() {
+    public func remove() {
         try? FileManager.default.removeItem(atPath: self.path)
     }
 
-    let path: String
+    public let path: String
 }

@@ -1,0 +1,81 @@
+@testable import AffectedTestsCLI
+import Foundation
+import Testing
+
+@Suite struct OptionsTests {
+    @Test func noArgumentsGiveTheDefaults() throws {
+        let request = try Options.parse([])
+        let expected = Options(
+            base: nil,
+            includeUncommitted: false,
+            changedFilesPath: nil,
+            packagePath: FileManager.default.currentDirectoryPath,
+            modelPath: nil,
+            runAllOnUnowned: false,
+            format: "args",
+            explain: false
+        )
+        #expect(request == .run(expected))
+    }
+
+    @Test func everyOptionIsRead() throws {
+        let arguments = [
+            "--base", "origin/main",
+            "--include-uncommitted",
+            "--changed-files", "changes.txt",
+            "--package-path", "/pkg",
+            "--model", "model.json",
+            "--run-all-on-unowned",
+            "--format", "json",
+            "--explain",
+        ]
+        let expected = Options(
+            base: "origin/main",
+            includeUncommitted: true,
+            changedFilesPath: "changes.txt",
+            packagePath: "/pkg",
+            modelPath: "model.json",
+            runAllOnUnowned: true,
+            format: "json",
+            explain: true
+        )
+        #expect(try Options.parse(arguments) == .run(expected))
+    }
+
+    @Test func theLastValueOfAnOptionWins() throws {
+        let last = try Options.parse(["--format", "json", "--format", "regex"])
+        let only = try Options.parse(["--format", "regex"])
+        #expect(last == only)
+    }
+
+    @Test(arguments: [["-h"], ["--help"], ["--base", "main", "--help", "--unknown"]])
+    func helpIsAskedForAsSoonAsItComes(arguments: [String]) throws {
+        #expect(try Options.parse(arguments) == .help)
+    }
+
+    @Test func anOptionWithoutItsValueIsAnError() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--base"])
+        }
+        #expect(error?.description == "--base needs a value")
+    }
+
+    @Test func anUnknownArgumentIsAnErrorWithTheUsage() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--nope"])
+        }
+        #expect(error?.description == "unknown argument --nope\n\n\(Options.usage)")
+    }
+
+    @Test(arguments: ["args", "regex", "json", "explain"])
+    func formatAcceptsTheFourFormats(format: String) throws {
+        #expect(try Options.format(format) == format)
+    }
+
+    @Test func formatRejectsAnyOtherValue() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--format", "nope"])
+        }
+        #expect(error?.description == "unknown format nope")
+    }
+}

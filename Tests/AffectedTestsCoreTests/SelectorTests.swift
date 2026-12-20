@@ -1,4 +1,5 @@
 @testable import AffectedTestsCore
+import TestSupport
 import Testing
 
 /// Package layout used by these tests:
