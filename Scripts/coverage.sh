@@ -9,7 +9,7 @@
 #                                           (the floor is 90% by default)
 
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 REPORT="Scripts/coverage-report.py"
 EXCLUSIONS="Scripts/coverage-exclusions.md"
@@ -135,14 +135,17 @@ case "$(uname -s)" in
     Darwin)
         PLATFORM="macos"; LABEL="macOS"
         LLVM_COV=(xcrun llvm-cov)
-        export SWIFT_DEMANGLE="$(xcrun --find swift-demangle)"
+        SWIFT_DEMANGLE="$(xcrun --find swift-demangle)" \
+            || { echo "error: xcrun cannot find swift-demangle" >&2; exit 2; }
         ;;
     *)
         PLATFORM="linux"; LABEL="Linux"
         LLVM_COV=(llvm-cov)
-        export SWIFT_DEMANGLE="$(command -v swift-demangle)"
+        SWIFT_DEMANGLE="$(command -v swift-demangle)" \
+            || { echo "error: swift-demangle is not on the PATH" >&2; exit 2; }
         ;;
 esac
+export SWIFT_DEMANGLE
 for tool in swift python3; do
     command -v "$tool" > /dev/null || {
         echo "error: $tool is not installed; in a Claude cloud session, use --docker" >&2; exit 1
