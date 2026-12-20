@@ -129,6 +129,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ```sh
 swift test             # 67 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
+Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
 
 Coverage must reach 90% of lines, regions and functions. Code follows the

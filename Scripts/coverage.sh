@@ -4,7 +4,7 @@
 # (macOS or Linux), with the exclusions in coverage-exclusions.md applied and
 # their reasons printed.
 #
-#   Scripts/coverage.sh [--docker] [--min PERCENT] [--verbose]
+#   Scripts/coverage.sh [--docker] [--min PERCENT] [--uncovered] [--verbose]
 #                       [--exclusions-only] [--lcov]
 #                                           (the floor is 90% by default)
 
@@ -52,6 +52,8 @@ Options:
     --docker            measure on Linux, in Docker
     --min PERCENT       fail below this line, region or function coverage
                         (default 90)
+    --uncovered         below the table, list each file's uncovered lines,
+                        as ranges, and the functions that never ran
     --verbose           list every excluded function, names shortened
     --exclusions-only   print the exclusions and skip the table
     --lcov              write LCOV to standard output, for a coverage service,
@@ -79,6 +81,7 @@ LCOV:
 Examples:
     Scripts/coverage.sh                     # the usual run
     Scripts/coverage.sh --docker            # in a Claude cloud session
+    Scripts/coverage.sh --uncovered         # what is left to test, per file
     Scripts/coverage.sh --verbose           # with every excluded function
     Scripts/coverage.sh --min 95            # a stricter floor
     Scripts/coverage.sh --exclusions-only   # review the exclusions alone
@@ -90,7 +93,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --docker) DOCKER=1; shift ;;
         --min) MIN="${2:?--min needs a percentage}"; shift 2 ;;
-        --verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
+        --uncovered|--verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
         --lcov) LCOV=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; echo >&2; usage >&2; exit 2 ;;

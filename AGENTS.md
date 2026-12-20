@@ -73,7 +73,8 @@ must exit 0: lines, regions and functions each at 90% or more, and every Swift
 file under `Sources/` and `Plugins/` either measured or named in
 `Scripts/coverage-exclusions.md` with its reason. An exclusion is proposed to
 the Maintainer and accepted one at a time; untested code gets a test, not an
-exclusion. `--help` says the rest.
+exclusion. `--uncovered` lists, per file, the lines and functions no test
+runs yet, which is where a new test starts. `--help` says the rest.
 
 - **Before a full test run**, look for another one:
   `pgrep -fl 'swift-build|swift-test|swift-frontend|xctest'`. The tests write

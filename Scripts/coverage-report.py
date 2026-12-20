@@ -12,6 +12,7 @@ Usage: llvm-cov export … | coverage-report.py <exclusions.md> [options]
                  that no test reaches is an error, unless an exclusion names it
   --module NAME  a module whose name is shortened away in --verbose (repeatable)
   --verbose      list every excluded function
+  --uncovered    list each file's uncovered lines and the functions that never ran
   --exclusions-only
                  print the exclusions and skip the table
 
@@ -215,10 +216,12 @@ def collect(data, exclusions, root, ignore):
         kept.extend(function["regions"])
         stats = files.setdefault(
             path, {"regions": 0, "regions_covered": 0, "functions": 0,
-                   "functions_covered": 0, "lines": {}}
+                   "functions_covered": 0, "lines": {}, "never_ran": []}
         )
         stats["functions"] += 1
         stats["functions_covered"] += 1 if function["count"] > 0 else 0
+        if function["count"] == 0:
+            stats["never_ran"].append(name)
         for region in function["regions"]:
             if region[7] != 0:
                 continue
@@ -272,7 +275,8 @@ def percentage(covered, total):
     return "     -" if total == 0 else f"{100.0 * covered / total:5.1f}%"
 
 
-def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose, exclusions_only):
+def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose, exclusions_only,
+           uncovered=False):
     title = f"Coverage: {label}" if label else "Coverage"
     header = f"{'File':<52} {'Lines':>8} {'Regions':>9} {'Functions':>10}"
     if not exclusions_only:
@@ -312,6 +316,9 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
         f"{percentage(totals['fc'], totals['ft']):>10}"
     )
 
+    if uncovered:
+        report_uncovered(files, root, prefix)
+
     report_exclusions(dropped, named, root, prefix, verbose)
 
     # A source no test reaches and no exclusion names would otherwise be left
@@ -345,6 +352,37 @@ def report(files, dropped, named, unnamed, root, prefix, label, minimum, verbose
             print(f"\n{', '.join(below)} below the required {minimum:.1f}%")
             return False
     return True
+
+
+def report_uncovered(files, root, prefix):
+    """List, for each file with something uncovered, the lines that never ran,
+    as ranges, and the functions that never ran, names shortened."""
+    gaps = [
+        (path, sorted(line for line, hit in stats["lines"].items() if not hit), stats["never_ran"])
+        for path, stats in files.items()
+    ]
+    gaps = [(path, lines, never_ran) for path, lines, never_ran in gaps if lines or never_ran]
+    if not gaps:
+        print("\nNothing uncovered.")
+        return
+    print("\nUncovered, by file:")
+    for path, lines, never_ran in sorted(gaps, key=lambda gap: shown(gap[0], root)):
+        print(f"  {shown(path, root)}")
+        if lines:
+            print(f"       lines {line_ranges(lines)}")
+        for name in sorted({readable(name, prefix) for name in never_ran}):
+            print(f"       · never ran: {name}")
+
+
+def line_ranges(lines):
+    """Sorted line numbers as ranges: [3, 4, 5, 9] reads "3-5, 9"."""
+    ranges = []
+    for line in lines:
+        if ranges and line == ranges[-1][1] + 1:
+            ranges[-1][1] = line
+        else:
+            ranges.append([line, line])
+    return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
 
 
 def shown(path, root):
@@ -389,6 +427,8 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="list every excluded function")
     parser.add_argument("--exclusions-only", action="store_true",
                         help="print the exclusions and skip the table")
+    parser.add_argument("--uncovered", action="store_true",
+                        help="list each file's uncovered lines and functions")
     parser.add_argument("--min", dest="minimum", type=float, default=None)
     parser.add_argument("--source", dest="sources", action="append", default=[],
                         help="a source file the report must account for")
@@ -424,7 +464,8 @@ def main():
 
     prefix = module_prefix(arguments.modules)
     return 0 if report(files, dropped, named, unnamed, root, prefix, arguments.label,
-                       arguments.minimum, arguments.verbose, arguments.exclusions_only) else 1
+                       arguments.minimum, arguments.verbose, arguments.exclusions_only,
+                       arguments.uncovered) else 1
 
 
 if __name__ == "__main__":
