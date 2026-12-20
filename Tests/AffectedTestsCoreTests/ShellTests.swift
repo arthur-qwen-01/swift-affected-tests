@@ -42,23 +42,54 @@ import Testing
         #expect(changed.map(Paths.normalize) == expected)
     }
 
+    // Git quotes a name with a non-ASCII character or a double quote, and
+    // escapes those characters, unless it is asked for names ending in NUL.
+    @Test(arguments: ["café", "with space", "say \"hi\""])
+    func changedFilesKeepsNamesAsTheyAre(name: String) throws {
+        let files = Files(
+            committed: "committed \(name).txt",
+            uncommitted: "uncommitted \(name).txt",
+            untracked: "untracked \(name).txt"
+        )
+        let repository = try Self.repository(files)
+        defer {
+            repository.remove()
+        }
+        let changed = try Git.changedFiles(in: repository.path, base: "base", includeUncommitted: true)
+        let expected = [files.committed, files.uncommitted, files.untracked].map(repository.path(of:))
+        #expect(changed.map(Paths.normalize) == expected)
+    }
+
     /// A git repository with a tag `base`, a later commit that adds
-    /// `committed.txt`, and since then `committed.txt` and `uncommitted.txt`
-    /// changed and `untracked.txt` added.
-    static func repository() throws -> TemporaryDirectory {
+    /// `files.committed`, and since then `files.committed` and
+    /// `files.uncommitted` changed and `files.untracked` added.
+    static func repository(_ files: Files = Files()) throws -> TemporaryDirectory {
         let repository = try TemporaryDirectory()
         let git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
-        try repository.write("1\n", to: "uncommitted.txt")
+        try repository.write("1\n", to: files.uncommitted)
         _ = try Shell.run(["git", "init", "-q"], in: repository.path)
         _ = try Shell.run(["git", "add", "."], in: repository.path)
         _ = try Shell.run(git + ["commit", "-q", "-m", "base"], in: repository.path)
         _ = try Shell.run(["git", "tag", "base"], in: repository.path)
-        try repository.write("1\n", to: "committed.txt")
+        try repository.write("1\n", to: files.committed)
         _ = try Shell.run(["git", "add", "."], in: repository.path)
         _ = try Shell.run(git + ["commit", "-q", "-m", "change"], in: repository.path)
-        try repository.write("2\n", to: "committed.txt")
-        try repository.write("2\n", to: "uncommitted.txt")
-        try repository.write("1\n", to: "untracked.txt")
+        try repository.write("2\n", to: files.committed)
+        try repository.write("2\n", to: files.uncommitted)
+        try repository.write("1\n", to: files.untracked)
         return repository
+    }
+
+    /// The names of the files `repository(_:)` changes, one of each kind.
+    struct Files {
+        init(committed: String = "committed.txt", uncommitted: String = "uncommitted.txt", untracked: String = "untracked.txt") {
+            self.committed = committed
+            self.uncommitted = uncommitted
+            self.untracked = untracked
+        }
+
+        let committed: String
+        let uncommitted: String
+        let untracked: String
     }
 }
