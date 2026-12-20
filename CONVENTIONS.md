@@ -29,6 +29,8 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [A list that breaks puts one item on each line](#a-list-that-breaks-puts-one-item-on-each-line)
   - [An expression that breaks puts the operator first](#an-expression-that-breaks-puts-the-operator-first)
   - [No vertical alignment](#no-vertical-alignment)
+- [Files](#files)
+  - [A file's top-level code comes first](#a-files-top-level-code-comes-first)
 - [Types](#types)
   - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
   - [A stored property is a `let`, set by an initializer the type writes out](#a-stored-property-is-a-let-set-by-an-initializer-the-type-writes-out)
@@ -199,6 +201,69 @@ let stderr = err.fileHandleForReading.readDataToEndOfFile()
 // Counter-example
 let model     = self.model
 let affected  = self.reverseClosure(of: changed)
+```
+
+## Files
+
+### A file's top-level code comes first
+
+A file with top-level code, such as `main.swift`, starts with it, after its
+`import`s. The types and functions that code uses follow, from the general to
+the detailed. A value they read is not a global `let` but a `static let` on a
+type, which is set the first time it is read. A global `let` in `main.swift` is
+set only when the program reaches it.
+
+**Why:** the program is what a reader looks at first, and it reads as an
+outline; the details it calls on come after, as in a C or C++ file that puts
+the general implementation on top. A `static let` stays safe to read from the
+top of the file, where a global `let` declared further down is not yet set.
+
+```swift
+// Example: `main.swift`
+import AffectedTestsCore
+import Foundation
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let options = parse(arguments)
+// … the rest of the program
+
+struct Options {
+    // …
+
+    /// The text `--help` prints.
+    static let usage = """
+    USAGE: affected-tests [options]
+    // …
+    """
+}
+
+func parse(_ arguments: [String]) -> Options {
+    // …
+}
+
+// Counter-example: `main.swift`, before
+let usage = """
+USAGE: affected-tests [options]
+// …
+"""
+
+struct Options {
+    // …
+}
+
+func parse(_ args: [String]) -> Options {
+    // …
+}
+
+let options = parse(Array(CommandLine.arguments.dropFirst()))
+// … the rest of the program
+```
+
+**Check:** the first line of `main.swift` that isn't an `import` or blank is a
+statement, not a declaration:
+
+```sh
+grep -m1 -nvE '^(import |$)' Sources/affected-tests/main.swift
 ```
 
 ## Types

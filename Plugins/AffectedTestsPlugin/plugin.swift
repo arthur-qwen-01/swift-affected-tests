@@ -58,7 +58,8 @@ struct AffectedTestsPlugin: CommandPlugin {
     }
 
     /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
-    /// target without Swift sources, such as a binary target.
+    /// target that isn't a source module, such as a binary or system-library
+    /// target, which the model leaves out.
     func model(of target: any Target) -> [String: Any]? {
         guard let module = target as? SourceModuleTarget else {
             return nil
