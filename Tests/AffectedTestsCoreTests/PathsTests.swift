@@ -30,6 +30,16 @@ import Testing
         #expect(Paths.normalize(path) == expected)
     }
 
+    @Test func normalizeDropsATrailingSlashFromADirectoryThatExists() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let real = Paths.normalize(directory.path)
+        #expect(!real.hasSuffix("/"))
+        #expect(Paths.normalize(directory.path + "/") == real)
+    }
+
     @Test func normalizeResolvesSymlinks() throws {
         let directory = try TemporaryDirectory()
         defer {

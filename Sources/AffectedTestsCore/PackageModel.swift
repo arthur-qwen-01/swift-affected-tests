@@ -179,11 +179,8 @@ enum Paths {
         let resolved = tail.reduce(existing.resolvingSymlinksInPath()) { url, component in
             url.appendingPathComponent(component)
         }
-        var result = resolved.path
-        while result.count > 1, result.hasSuffix("/") {
-            result.removeLast()
-        }
-        return result
+        // `path` has no trailing `/`: URL drops it.
+        return resolved.path
     }
 
     /// True when `path` is `directory` or lies inside it.
