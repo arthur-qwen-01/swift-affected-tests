@@ -111,6 +111,32 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test func aChangedFilesListThatCannotBeReadIsAnError() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let model = package.path(of: "model.json")
+        let missing = package.path(of: "missing.txt")
+        let run = try Self.run(["--model", model, "--changed-files", missing])
+        #expect(run.status == 1)
+        #expect(run.output.isEmpty)
+        #expect(run.errors == ["error: cannot read \(missing)"])
+    }
+
+    @Test func anEmptyChangedFilesListMeansNothingChanged() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let model = package.path(of: "model.json")
+        let changes = try package.write("", to: "changes.txt")
+        let run = try Self.run(["--model", model, "--changed-files", changes])
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors.isEmpty)
+    }
+
     @Test func aModelThatCannotBeReadIsAnError() throws {
         let run = try Self.run(["--model", "/nonexistent/model.json", "--changed-files", "-"])
         #expect(run.status == 1)

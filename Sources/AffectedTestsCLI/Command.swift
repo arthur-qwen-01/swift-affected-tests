@@ -64,11 +64,7 @@ public enum Command {
                 includeUncommitted: options.includeUncommitted || options.base == nil
             )
         }
-        let data = if path == "-" {
-            console.readInput()
-        } else {
-            FileManager.default.contents(atPath: path) ?? Data()
-        }
+        let data = try Self.contents(ofChangedFiles: path, console: console)
         let text = String(decoding: data, as: UTF8.self)
         let lines = text.split(whereSeparator: \.isNewline).map { line in
             line.trimmingCharacters(in: .whitespaces)
@@ -79,6 +75,19 @@ public enum Command {
         return paths.map { path in
             path.hasPrefix("/") ? path : model.root + "/" + path
         }
+    }
+
+    /// The list `--changed-files` names: standard input for `-`, else the file.
+    /// A file that can't be read is an error, not an empty list, which would
+    /// select no tests.
+    static func contents(ofChangedFiles path: String, console: Console) throws -> Data {
+        if path == "-" {
+            return console.readInput()
+        }
+        guard let data = FileManager.default.contents(atPath: path) else {
+            throw CommandError("cannot read \(path)")
+        }
+        return data
     }
 
     /// The lines to print for `format`.
