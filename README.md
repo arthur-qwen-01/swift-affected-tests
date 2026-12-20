@@ -60,9 +60,7 @@ swift package affected-tests --base origin/main --explain
 
 On macOS the plugin runs inside SwiftPM's sandbox, and `git` works there, so
 `--disable-sandbox` is not needed. That was measured on GitHub's macOS runner
-with Swift 6.2, with Homebrew's `git` and with Apple's `/usr/bin/git`. If a
-`git` set up differently is blocked all the same, turn the sandbox off:
-`swift package --disable-sandbox affected-tests …`
+with Swift 6.2, with Homebrew's `git` and with Apple's `/usr/bin/git`.
 
 SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
 ends with. So `--format regex`'s exit status 3, "no tests are affected", comes
