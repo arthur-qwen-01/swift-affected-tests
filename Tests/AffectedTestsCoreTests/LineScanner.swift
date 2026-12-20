@@ -3,7 +3,7 @@
 /// A scanner of a made-up language, one statement per line, that stands for
 /// any scanner but `TokenScanner`: `uses Core` imports `Core`, `suite Name`
 /// declares a suite and `test name` a free test.
-enum LineScanner: SourceScanning {
+struct LineScanner: SourceScanning {
     static func parse(_ source: String) -> [[String]] {
         let lines = source.split(separator: "\n")
         return lines.map { line in

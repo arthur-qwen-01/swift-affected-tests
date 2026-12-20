@@ -4,7 +4,7 @@ import Foundation
 /// expressions. It blanks comments and string literals, then looks at the
 /// tokens and the brace depth. Good enough to correlate imports and top-level
 /// test containers; not a compiler.
-public enum TokenScanner: SourceScanning {
+public struct TokenScanner: SourceScanning, Sendable {
     /// A file's tokens, line by line, with its comments and string literals
     /// blanked.
     public struct Tokens: Sendable {
