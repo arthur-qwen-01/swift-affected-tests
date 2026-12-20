@@ -81,7 +81,7 @@ public enum Command {
     /// A file that can't be read is an error, not an empty list, which would
     /// select no tests.
     static func contents(ofChangedFiles path: String, console: Console) throws -> Data {
-        if path == "-" {
+        guard path != "-" else {
             return console.readInput()
         }
         guard let data = FileManager.default.contents(atPath: path) else {
