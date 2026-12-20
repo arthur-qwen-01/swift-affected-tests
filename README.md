@@ -43,6 +43,12 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 It needs Swift 6.2 or later, the tools version of its manifest. The package
 that uses it may stay on an older tools version (measured: 5.9, with Swift 6.2).
 
+The tool depends on [swift-syntax](https://github.com/swiftlang/swift-syntax),
+which SwiftPM fetches from GitHub and builds with it, so the plugin's first run
+takes longer: measured on Linux with 4 cores, a clean first
+`swift package affected-tests` took 66.5 s, where it took 9.4 s without
+swift-syntax. The plugin builds the tool for debugging; later runs reuse it.
+
 Add the package as a dependency (path or git URL):
 
 ```swift
@@ -154,6 +160,22 @@ Other formats:
   them from its own top level, so they can't miss the package by being relative to another directory.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
 
+### Scanners
+
+The tool reads each test file's imports and test declarations with one of two scanners:
+
+- `--scanner syntax` (the default): `SyntaxScanner` parses the file with SwiftParser and reads the
+  syntax tree, so raw strings, regex literals, string interpolation, `#if` blocks and qualified
+  attributes such as `@Testing.Test` are read as the compiler reads them.
+- `--scanner token`: `TokenScanner` blanks comments and strings, then reads tokens and brace depth,
+  with no parser. It is the tool's first scanner, kept for comparison and for library users who
+  don't want swift-syntax.
+
+Both find the same facts for ordinary code. Where they differ, the token scanner is the one that is
+wrong: a `{` in a regex literal hides the types after it, a keyword used as a member name, as in
+`Kind.class`, reads as a type, `@Testing.Test` isn't seen as a test, and a name `XCTestCase` that is
+no superclass marks a file as declaring tests. `ScannersTests` names each of these.
+
 ## Known limits of the import heuristic
 
 - **Granularity is per file**, not per test: a selected file runs all its suites.
@@ -167,18 +189,20 @@ Other formats:
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
   ignored unless you pass `--run-all-on-unowned`.
 - **SwiftPM only.** Xcode projects / workspaces are not supported in this version.
-- **Swift scanning is syntactic.** The scanner, `TokenScanner`, strips comments and strings, then looks
-  at tokens and brace depth. Unusual code (e.g. `#if` around a type's opening brace) can confuse it;
-  when no test names are found it falls back to running the whole test target. The selector reaches
-  it through protocols, one per kind of fact (`ImportScanning`, `TestDeclarationScanning`, composed
-  into `SourceScanning`), so a scanner built on SwiftSyntax can take its place later.
+- **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved:
+  `SyntaxScanner` parses it, `TokenScanner` reads its tokens (see [Scanners](#scanners)). When no
+  test names are found, the tool falls back to running the whole test target. The selector reaches
+  the scanner through protocols, one per kind of fact (`ImportScanning`, `TestDeclarationScanning`,
+  composed into `SourceScanning`), and is generic over it; `SyntaxScanner` is in the
+  `AffectedTestsSyntax` library, so a library user who needs only `TokenScanner` doesn't build
+  swift-syntax.
 
 Keep a full test run on `main` (or nightly) as the safety net.
 
 ## Development
 
 ```sh
-swift test             # 100 Swift Testing tests
+swift test             # 119 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
