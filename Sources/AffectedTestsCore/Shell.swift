@@ -1,6 +1,12 @@
 import Foundation
 
 public struct ShellError: Error, CustomStringConvertible {
+    init(arguments: [String], output: Shell.Output) {
+        self.command = arguments.joined(separator: " ")
+        self.status = output.status
+        self.stderr = String(decoding: output.stderr, as: UTF8.self)
+    }
+
     public var command: String
     public var status: Int32
     public var stderr: String
@@ -8,12 +14,6 @@ public struct ShellError: Error, CustomStringConvertible {
     public var description: String {
         let message = self.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         return "`\(self.command)` failed (exit \(self.status)): \(message)"
-    }
-
-    init(arguments: [String], output: Shell.Output) {
-        self.command = arguments.joined(separator: " ")
-        self.status = output.status
-        self.stderr = String(decoding: output.stderr, as: UTF8.self)
     }
 }
 

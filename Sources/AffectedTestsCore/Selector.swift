@@ -33,12 +33,12 @@ public struct Selection: Codable, Equatable {
 
 
 public struct SelectorOptions {
+    public init() {}
+
     /// When true, a changed file that belongs to no target runs everything.
     public var runAllOnUnownedFiles = false
     /// Files (relative to the package root) whose change always runs everything.
     public var runAllFiles: [String] = ["Package.swift", "Package.resolved"]
-
-    public init() {}
 }
 
 
@@ -60,11 +60,6 @@ public struct Selector {
         /// Changed files that belong to no target, relative to the package root.
         var ignoredFiles: [String] = []
     }
-
-    public var model: PackageModel
-    public var options: SelectorOptions
-    /// Reads a file; injectable for tests.
-    public var readFile: (String) -> SourceFacts?
 
     /// - Parameter readFile: reads a file; `SourceScanner.scan(fileAt:)` when nil.
     public init(
@@ -271,6 +266,11 @@ public struct Selector {
         }
         result.include(facts, from: relative, reason: "imports \(modules)")
     }
+
+    public var model: PackageModel
+    public var options: SelectorOptions
+    /// Reads a file; injectable for tests.
+    public var readFile: (String) -> SourceFacts?
 }
 
 
@@ -278,18 +278,6 @@ extension Selection.TestTargetSelection {
     /// A selection of nothing in `target`.
     init(target: PackageModel.Target) {
         self.init(target: target.name, moduleName: target.moduleName, all: false, types: [], functions: [], reasons: [])
-    }
-
-    /// The selection as it is reported: nil when it runs nothing, and with no
-    /// types or functions when it runs the whole target.
-    var reported: Self? {
-        guard self.all || !self.types.isEmpty || !self.functions.isEmpty else {
-            return nil
-        }
-        guard self.all else {
-            return self
-        }
-        return Self(target: self.target, moduleName: self.moduleName, all: true, types: [], functions: [], reasons: self.reasons)
     }
 
     /// Runs every test in the target, for `reason`.
@@ -311,5 +299,17 @@ extension Selection.TestTargetSelection {
         for function in facts.freeTestFunctions where !self.functions.contains(function) {
             self.functions.append(function)
         }
+    }
+
+    /// The selection as it is reported: nil when it runs nothing, and with no
+    /// types or functions when it runs the whole target.
+    var reported: Self? {
+        guard self.all || !self.types.isEmpty || !self.functions.isEmpty else {
+            return nil
+        }
+        guard self.all else {
+            return self
+        }
+        return Self(target: self.target, moduleName: self.moduleName, all: true, types: [], functions: [], reasons: self.reasons)
     }
 }

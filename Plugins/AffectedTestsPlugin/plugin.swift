@@ -9,11 +9,11 @@ import PackagePlugin
 @main
 struct AffectedTestsPlugin: CommandPlugin {
     struct ExitCode: Error, CustomStringConvertible {
-        var status: Int32
-
         init(_ status: Int32) {
             self.status = status
         }
+
+        var status: Int32
 
         var description: String {
             if self.status == 3 {

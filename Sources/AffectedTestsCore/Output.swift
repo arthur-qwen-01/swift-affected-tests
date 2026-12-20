@@ -1,6 +1,26 @@
 import Foundation
 
 extension Selection {
+    /// "`label`: `items`", or nil when there are no items.
+    static func line(_ label: String, listing items: [String]) -> String? {
+        guard !items.isEmpty else {
+            return nil
+        }
+        let list = items.joined(separator: ", ")
+        return "\(label): \(list)"
+    }
+
+    public func json() throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoded = try encoder.encode(self)
+        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        object["filter"] = self.filterRegex ?? NSNull()
+        object["swiftTestArguments"] = self.swiftTestArguments
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// A regular expression for `swift test --filter`, or nil when everything
     /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
     ///
@@ -60,30 +80,20 @@ extension Selection {
         let more = hidden > 0 ? " and \(hidden) more" : ""
         return "Ignored (no target): \(shown)\(more)"
     }
-
-    /// "`label`: `items`", or nil when there are no items.
-    static func line(_ label: String, listing items: [String]) -> String? {
-        guard !items.isEmpty else {
-            return nil
-        }
-        let list = items.joined(separator: ", ")
-        return "\(label): \(list)"
-    }
-
-    public func json() throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let encoded = try encoder.encode(self)
-        var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
-        object["filter"] = self.filterRegex ?? NSNull()
-        object["swiftTestArguments"] = self.swiftTestArguments
-        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        return String(decoding: data, as: UTF8.self)
-    }
 }
 
 
 extension Selection.TestTargetSelection {
+    /// `names` escaped for a regex and joined by `|`, or nil when there are
+    /// none.
+    static func alternation(of names: [String]) -> String? {
+        guard !names.isEmpty else {
+            return nil
+        }
+        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
+        return escaped.joined(separator: "|")
+    }
+
     /// The alternatives of the filter regex that select this target's tests.
     var filterAlternatives: [String] {
         let module = NSRegularExpression.escapedPattern(for: self.moduleName)
@@ -110,15 +120,5 @@ extension Selection.TestTargetSelection {
             "  - \(reason)"
         }
         return ["\(self.target): \(runs)"] + reasons
-    }
-
-    /// `names` escaped for a regex and joined by `|`, or nil when there are
-    /// none.
-    static func alternation(of names: [String]) -> String? {
-        guard !names.isEmpty else {
-            return nil
-        }
-        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
-        return escaped.joined(separator: "|")
     }
 }

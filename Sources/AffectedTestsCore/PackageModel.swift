@@ -7,18 +7,6 @@ public struct PackageModel: Codable, Equatable {
     }
 
     public struct Target: Codable, Equatable {
-        /// Target name as written in Package.swift.
-        public var name: String
-        /// Module name (c99name), as used in `import` and in test identifiers.
-        public var moduleName: String
-        public var kind: Kind
-        /// Absolute path of the target directory.
-        public var directory: String
-        /// Absolute paths of the target's source files.
-        public var sources: [String]
-        /// Names of targets in this package that this target depends on.
-        public var dependencies: [String]
-
         public init(
             name: String,
             moduleName: String,
@@ -34,11 +22,19 @@ public struct PackageModel: Codable, Equatable {
             self.sources = sources
             self.dependencies = dependencies
         }
-    }
 
-    /// Absolute path of the package root.
-    public var root: String
-    public var targets: [Target]
+        /// Target name as written in Package.swift.
+        public var name: String
+        /// Module name (c99name), as used in `import` and in test identifiers.
+        public var moduleName: String
+        public var kind: Kind
+        /// Absolute path of the target directory.
+        public var directory: String
+        /// Absolute paths of the target's source files.
+        public var sources: [String]
+        /// Names of targets in this package that this target depends on.
+        public var dependencies: [String]
+    }
 
     public init(root: String, targets: [Target]) {
         self.root = root
@@ -62,6 +58,10 @@ public struct PackageModel: Codable, Equatable {
             target.name == name
         }
     }
+
+    /// Absolute path of the package root.
+    public var root: String
+    public var targets: [Target]
 }
 
 

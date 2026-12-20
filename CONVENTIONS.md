@@ -29,6 +29,8 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [A list that breaks puts one item on each line](#a-list-that-breaks-puts-one-item-on-each-line)
   - [An expression that breaks puts the operator first](#an-expression-that-breaks-puts-the-operator-first)
   - [No vertical alignment](#no-vertical-alignment)
+- [Types](#types)
+  - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
 - [Comments](#comments)
   - [A comment says what the code does first](#a-comment-says-what-the-code-does-first)
 - [Members and `self`](#members-and-self)
@@ -193,6 +195,61 @@ let stderr = err.fileHandleForReading.readDataToEndOfFile()
 let model     = self.model
 let affected  = self.reverseClosure(of: changed)
 ```
+
+## Types
+
+### A type lays out its members in groups
+
+Every struct, class, actor, protocol and extension lays out its members in
+groups, in this order: nested types, initializers, methods, properties. Every
+`let` and `var` is a property, computed ones included, so the properties are at
+the bottom. A `typealias` is a nested type, `deinit` an initializer and a
+`subscript` a method, and `static` doesn't change a member's group. An enum's
+`case`s come before all of these. Within a group, members keep their order, so
+the stored properties keep the order a memberwise initializer takes them in.
+A test suite is a type like any other: its fixtures are properties, below its
+tests.
+
+**Why:** a reader finds a member by what kind it is, without searching, and
+every type has the same shape: what it contains and how it is made come first,
+what it does next, and the values it holds last.
+
+```swift
+// Example: `Selector`
+public struct Selector {
+    struct Changes {
+        // …
+    }
+
+    public init(
+        // …
+    ) {
+        // …
+    }
+
+    public func select(changedFiles: [String]) -> Selection {
+        // …
+    }
+
+    // … the other methods
+
+    public var model: PackageModel
+    public var options: SelectorOptions
+    /// Reads a file; injectable for tests.
+    public var readFile: (String) -> SourceFacts?
+}
+
+// Counter-example: `SelectorOptions`, before
+public struct SelectorOptions {
+    public var runAllOnUnownedFiles = false
+    public var runAllFiles: [String] = ["Package.swift", "Package.resolved"]
+
+    public init() {}
+}
+```
+
+**Check:** no `grep` reads a type's members by group, so this is kept by
+reading.
 
 ## Comments
 

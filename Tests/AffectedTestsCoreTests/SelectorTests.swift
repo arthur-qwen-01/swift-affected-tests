@@ -9,53 +9,6 @@ import Testing
 ///   FeatureTests  FeatureTests.swift imports Feature, OtherTests.swift imports Other,
 ///                 Fixtures.swift is a helper, Resources/sample.json is a fixture
 @Suite struct SelectorTests {
-    static let root = "/pkg"
-    static let model = PackageModel(
-        root: Self.root,
-        targets: [
-            .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: ["/pkg/Sources/Core/Core.swift"], dependencies: []),
-            .init(name: "Feature", moduleName: "Feature", kind: .library, directory: "/pkg/Sources/Feature", sources: ["/pkg/Sources/Feature/Feature.swift"], dependencies: ["Core"]),
-            .init(name: "App", moduleName: "App", kind: .executable, directory: "/pkg/Sources/App", sources: ["/pkg/Sources/App/main.swift"], dependencies: ["Feature"]),
-            .init(name: "Other", moduleName: "Other", kind: .library, directory: "/pkg/Sources/Other", sources: ["/pkg/Sources/Other/Other.swift"], dependencies: []),
-            .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: "/pkg/Tests/CoreTests", sources: ["/pkg/Tests/CoreTests/CoreTests.swift"], dependencies: ["Core"]),
-            .init(
-                name: "FeatureTests",
-                moduleName: "FeatureTests",
-                kind: .test,
-                directory: "/pkg/Tests/FeatureTests",
-                sources: [
-                    "/pkg/Tests/FeatureTests/FeatureTests.swift",
-                    "/pkg/Tests/FeatureTests/OtherTests.swift",
-                    "/pkg/Tests/FeatureTests/Fixtures.swift",
-                ],
-                dependencies: ["Feature", "Other"]
-            ),
-        ]
-    )
-
-    static let files: [String: String] = [
-        "/pkg/Tests/CoreTests/CoreTests.swift": """
-            import Testing
-            @testable import Core
-            @Suite struct AddTests { @Test func adds() {} }
-            @Test func freeAdd() {}
-            """,
-        "/pkg/Tests/FeatureTests/FeatureTests.swift": """
-            import XCTest
-            import Feature
-            final class DoubleTests: XCTestCase { func testDouble() {} }
-            """,
-        "/pkg/Tests/FeatureTests/OtherTests.swift": """
-            import Testing
-            import Other
-            struct OtherTests { @Test func other() {} }
-            """,
-        "/pkg/Tests/FeatureTests/Fixtures.swift": """
-            import Foundation
-            enum Fixtures { static let n = 1 }
-            """,
-    ]
-
     func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
         let selector = Selector(model: Self.model, options: options) { path in
             Self.files[path].map(SourceScanner.scan)
@@ -124,4 +77,51 @@ import Testing
         let s = self.select(["/pkg/Sources/Core/Removed.swift"])
         #expect(s.changedModules == ["Core"])
     }
+
+    static let root = "/pkg"
+    static let model = PackageModel(
+        root: Self.root,
+        targets: [
+            .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: ["/pkg/Sources/Core/Core.swift"], dependencies: []),
+            .init(name: "Feature", moduleName: "Feature", kind: .library, directory: "/pkg/Sources/Feature", sources: ["/pkg/Sources/Feature/Feature.swift"], dependencies: ["Core"]),
+            .init(name: "App", moduleName: "App", kind: .executable, directory: "/pkg/Sources/App", sources: ["/pkg/Sources/App/main.swift"], dependencies: ["Feature"]),
+            .init(name: "Other", moduleName: "Other", kind: .library, directory: "/pkg/Sources/Other", sources: ["/pkg/Sources/Other/Other.swift"], dependencies: []),
+            .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: "/pkg/Tests/CoreTests", sources: ["/pkg/Tests/CoreTests/CoreTests.swift"], dependencies: ["Core"]),
+            .init(
+                name: "FeatureTests",
+                moduleName: "FeatureTests",
+                kind: .test,
+                directory: "/pkg/Tests/FeatureTests",
+                sources: [
+                    "/pkg/Tests/FeatureTests/FeatureTests.swift",
+                    "/pkg/Tests/FeatureTests/OtherTests.swift",
+                    "/pkg/Tests/FeatureTests/Fixtures.swift",
+                ],
+                dependencies: ["Feature", "Other"]
+            ),
+        ]
+    )
+
+    static let files: [String: String] = [
+        "/pkg/Tests/CoreTests/CoreTests.swift": """
+            import Testing
+            @testable import Core
+            @Suite struct AddTests { @Test func adds() {} }
+            @Test func freeAdd() {}
+            """,
+        "/pkg/Tests/FeatureTests/FeatureTests.swift": """
+            import XCTest
+            import Feature
+            final class DoubleTests: XCTestCase { func testDouble() {} }
+            """,
+        "/pkg/Tests/FeatureTests/OtherTests.swift": """
+            import Testing
+            import Other
+            struct OtherTests { @Test func other() {} }
+            """,
+        "/pkg/Tests/FeatureTests/Fixtures.swift": """
+            import Foundation
+            enum Fixtures { static let n = 1 }
+            """,
+    ]
 }

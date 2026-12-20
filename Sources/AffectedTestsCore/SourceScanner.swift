@@ -2,6 +2,8 @@ import Foundation
 
 /// What a lightweight, syntax-only scan of one Swift file finds.
 public struct SourceFacts: Equatable {
+    public init() {}
+
     /// Modules named in `import` statements (including `@testable import`).
     public var imports: Set<String> = []
     /// Names of top-level types declared or extended in the file
@@ -11,8 +13,6 @@ public struct SourceFacts: Equatable {
     public var freeTestFunctions: [String] = []
     /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
     public var declaresTests = false
-
-    public init() {}
 }
 
 
@@ -37,10 +37,6 @@ public enum SourceScanner {
     }
 
     // MARK: Imports
-
-    private static let importKinds: Set<String> = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func", "actor"]
-
-    private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
 
     static func imports(in code: String) -> Set<String> {
         let lines = code.split(separator: "\n")
@@ -104,8 +100,6 @@ public enum SourceScanner {
     }
 
     // MARK: Declarations
-
-    private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 
     static func scanDeclarations(_ code: String, into facts: inout SourceFacts) {
         let tokens = Self.tokenize(code)
@@ -337,4 +331,12 @@ public enum SourceScanner {
         }
         return String(out)
     }
+
+    // MARK: Keywords
+
+    private static let importKinds: Set<String> = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func", "actor"]
+
+    private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
+
+    private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 }
