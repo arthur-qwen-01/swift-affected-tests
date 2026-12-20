@@ -1,0 +1,124 @@
+import Foundation
+
+/// The command's options, as its arguments give them.
+struct Options: Equatable {
+    /// What the arguments ask for.
+    enum Request: Equatable {
+        /// Print the usage.
+        case help
+        /// Select tests with these options.
+        case run(Options)
+    }
+
+    init(
+        base: String?,
+        includeUncommitted: Bool,
+        changedFilesPath: String?,
+        packagePath: String,
+        modelPath: String?,
+        runAllOnUnowned: Bool,
+        format: String,
+        explain: Bool
+    ) {
+        self.base = base
+        self.includeUncommitted = includeUncommitted
+        self.changedFilesPath = changedFilesPath
+        self.packagePath = packagePath
+        self.modelPath = modelPath
+        self.runAllOnUnowned = runAllOnUnowned
+        self.format = format
+        self.explain = explain
+    }
+
+    /// What `arguments` ask for: the usage, as soon as `-h` or `--help` comes,
+    /// or the options they give. Throws at the first argument that is wrong.
+    static func parse(_ arguments: [String]) throws -> Request {
+        // Collects each option's value, the last one given winning, and the
+        // flags given; then builds the options from them.
+        var values: [String: String] = [:]
+        var flags: Set<String> = []
+        var iterator = arguments.makeIterator()
+
+        func value(_ flag: String) throws -> String {
+            guard let value = iterator.next() else {
+                throw CommandError("\(flag) needs a value")
+            }
+            return value
+        }
+
+        while let argument = iterator.next() {
+            switch argument {
+            case "--base", "--changed-files", "--package-path", "--model":
+                values[argument] = try value(argument)
+            case "--format":
+                values[argument] = try Self.format(value(argument))
+            case "--include-uncommitted", "--run-all-on-unowned", "--explain":
+                flags.insert(argument)
+            case "-h", "--help":
+                return .help
+            default:
+                throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")
+            }
+        }
+        let options = Options(
+            base: values["--base"],
+            includeUncommitted: flags.contains("--include-uncommitted"),
+            changedFilesPath: values["--changed-files"],
+            packagePath: values["--package-path"] ?? FileManager.default.currentDirectoryPath,
+            modelPath: values["--model"],
+            runAllOnUnowned: flags.contains("--run-all-on-unowned"),
+            format: values["--format"] ?? "args",
+            explain: flags.contains("--explain")
+        )
+        return .run(options)
+    }
+
+    /// The value of `--format`, when it names a format the tool knows.
+    static func format(_ value: String) throws -> String {
+        guard ["args", "regex", "json", "explain"].contains(value) else {
+            throw CommandError("unknown format \(value)")
+        }
+        return value
+    }
+
+    let base: String?
+    let includeUncommitted: Bool
+    let changedFilesPath: String?
+    let packagePath: String
+    let modelPath: String?
+    let runAllOnUnowned: Bool
+    let format: String
+    let explain: Bool
+
+    /// The text `--help` prints.
+    static let usage = """
+    USAGE: affected-tests [options]
+
+    Selects the tests affected by a change, by correlating changed modules with the
+    test files that import them, and prints arguments for `swift test`.
+
+    CHANGES (default: uncommitted changes against HEAD)
+      --base <ref>              Compare HEAD with the merge base of <ref> (e.g. origin/main).
+      --include-uncommitted     Also include uncommitted and untracked files (default when --base is not given).
+      --changed-files <file>    Read changed paths from a file, one per line ('-' for stdin).
+                                Relative paths are resolved against the package root.
+
+    PACKAGE
+      --package-path <dir>      Package root (default: current directory).
+      --model <file>            Read the package model JSON instead of running `swift package describe`.
+
+    SELECTION
+      --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.
+
+    OUTPUT
+      --format args             (default) One `swift test` argument per line: nothing = run all,
+                                `--filter <regex>` = run a subset, `--skip .*` = run nothing.
+      --format regex            Just the filter regex; prints nothing for "all" and "none" (see exit code).
+      --format json             Full selection with reasons.
+      --format explain          Human-readable explanation.
+      --explain                 Also print the explanation to stderr.
+
+    EXIT CODES
+      0 success, 1 error, 3 (only with --format regex) nothing to run.
+    """
+}
