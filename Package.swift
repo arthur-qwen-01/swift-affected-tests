@@ -8,10 +8,12 @@ let package = Package(
         .executable(name: "affected-tests", targets: ["affected-tests"]),
         .plugin(name: "AffectedTestsPlugin", targets: ["AffectedTestsPlugin"]),
         .library(name: "AffectedTestsCore", targets: ["AffectedTestsCore"]),
+        .library(name: "AffectedTestsCLI", targets: ["AffectedTestsCLI"]),
     ],
     targets: [
         .target(name: "AffectedTestsCore"),
-        .executableTarget(name: "affected-tests", dependencies: ["AffectedTestsCore"]),
+        .target(name: "AffectedTestsCLI", dependencies: ["AffectedTestsCore"]),
+        .executableTarget(name: "affected-tests", dependencies: ["AffectedTestsCLI"]),
         .plugin(
             name: "AffectedTestsPlugin",
             capability: .command(
@@ -22,6 +24,8 @@ let package = Package(
             ),
             dependencies: ["affected-tests"]
         ),
-        .testTarget(name: "AffectedTestsCoreTests", dependencies: ["AffectedTestsCore"]),
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
+        .testTarget(name: "AffectedTestsCoreTests", dependencies: ["AffectedTestsCore", "TestSupport"]),
+        .testTarget(name: "AffectedTestsCLITests", dependencies: ["AffectedTestsCLI", "AffectedTestsCore", "TestSupport"]),
     ]
 )

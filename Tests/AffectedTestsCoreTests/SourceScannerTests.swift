@@ -1,4 +1,5 @@
 @testable import AffectedTestsCore
+import TestSupport
 import Testing
 
 @Suite struct SourceScannerTests {
