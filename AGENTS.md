@@ -30,6 +30,23 @@ repository, and **where it differs from WORKFLOW.md, this file wins.**
   commits of their own, so that the adaptation shows as a diff. The coverage
   helpers in `Scripts/` were taken this way (row 15).
 
+## The history before publication
+
+- **The history up to row 18 was rewritten** when the repository was
+  published. The names of the Maintainer's other projects were removed from
+  every commit, and the `Claude-Session:` lines from the commit messages, so
+  every earlier commit has a new hash. The original history, with pull
+  requests #1 to #5, stays private in `snofla/swift-affected-tests-private`.
+  A pull request number before row 18, in a row, a commit message or
+  CONVENTIONS.md, refers to that repository, and row 18 maps the commit hashes
+  that the files cite from old to new.
+- **That rewrite was the Maintainer's exception for the publication.**
+  Otherwise history is never rewritten, and a push is never forced.
+- **`Docs/WORKFLOW-CHANGES.md` was redacted with the rest**, so it no longer
+  matches the Workflow repository byte for byte. A new upload can bring those
+  names back: report that to the Maintainer before taking it. Names of the
+  Maintainer's other projects are not committed here.
+
 ## Where this repository differs from WORKFLOW.md
 
 WORKFLOW.md is written for a repository without a remote, merged locally. This
