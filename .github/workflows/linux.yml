@@ -9,6 +9,11 @@
 # requires; a push's run is named Linux (push), so that the two never stand
 # for each other.
 #
+# A change that touches only documentation is not built or tested, and the
+# rows are still checked: Scripts/ci-changes.sh says which files count. The
+# job then still reports, so the check main's ruleset requires passes. Item 21
+# of TODOs-Archive.md.
+#
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
 # only job whose token may write.
@@ -50,9 +55,26 @@ jobs:
           fetch-depth: 0
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Find what changed
+        id: changes
+        # A pull request is checked out as its merge into main, and main only
+        # receives merges, so both compare with their first parent. A push to
+        # another branch compares with where the branch left main.
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$EVENT" == pull_request || "$REF" == refs/heads/main ]]; then
+            base=HEAD^1
+          else
+            base="$(git merge-base origin/main HEAD)"
+          fi
+          Scripts/ci-changes.sh "$base" >> "$GITHUB_OUTPUT"
       - name: Build, warnings as errors
+        if: steps.changes.outputs.code == 'true'
         run: swift build -Xswiftc -warnings-as-errors
       - name: Test and measure coverage
+        if: steps.changes.outputs.code == 'true'
         run: Scripts/coverage.sh --badge coverage-badge.json | tee coverage.txt
       - name: Pass the badge on
         id: badge
@@ -66,7 +88,9 @@ jobs:
         run: python3 Docs/check-rows.py --base origin/main
       - name: Summary
         if: always()
-        run: Scripts/ci-summary.sh Linux coverage.txt >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CODE: ${{ steps.changes.outputs.code }}
+        run: Scripts/ci-summary.sh Linux coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
 
   badge:
     name: Coverage badge

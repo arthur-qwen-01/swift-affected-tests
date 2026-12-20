@@ -4,7 +4,9 @@
 # of TODOs-Archive.md.
 #
 # It runs on pull requests only, as the Maintainer decided; Linux checks every
-# push.
+# push. A pull request that touches only documentation is not built or tested:
+# Scripts/ci-changes.sh says which files count. The job then still reports, so
+# the check main's ruleset requires passes. Item 21 of TODOs-Archive.md.
 name: macOS
 
 on:
@@ -28,12 +30,23 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's merge into main and its first parent, main.
+          fetch-depth: 2
+      - name: Find what changed
+        id: changes
+        run: Scripts/ci-changes.sh HEAD^1 >> "$GITHUB_OUTPUT"
       - name: Select the newest Xcode with Swift 6.2
+        if: steps.changes.outputs.code == 'true'
         run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
       - name: Build, warnings as errors
+        if: steps.changes.outputs.code == 'true'
         run: swift build -Xswiftc -warnings-as-errors
       - name: Test and measure coverage
+        if: steps.changes.outputs.code == 'true'
         run: Scripts/coverage.sh | tee coverage.txt
       - name: Summary
         if: always()
-        run: Scripts/ci-summary.sh macOS coverage.txt >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CODE: ${{ steps.changes.outputs.code }}
+        run: Scripts/ci-summary.sh macOS coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
