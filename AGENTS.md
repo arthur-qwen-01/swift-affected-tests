@@ -135,13 +135,15 @@ runs yet, which is where a new test starts. `--help` says the rest.
   two runs in different worktrees don't share files, but they do share the
   machine.
 - **Continuous integration** runs the same checks on GitHub.
-  `.github/workflows/linux.yml` runs on every push, in the `swift:6.2` image:
+  `.github/workflows/linux.yml` runs on every push, as `Linux (push)`, and on
+  every pull request, as `Linux`, in the `swift:6.2` image:
   `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh` and
   `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
   as `origin/main`). `.github/workflows/macos.yml` runs on pull requests only,
   with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
   picks: the build and `Scripts/coverage.sh`. A pull request is ready when
-  both are green; each run's summary shows its coverage table.
+  `Linux` and `macOS` are green, which main's ruleset can require; each run's
+  summary shows its coverage table.
 - **The `badges` branch holds only `coverage-linux.json`**, the README's
   coverage badge. After each push to main, the Linux workflow's second job
   commits it there with `Scripts/publish-badge.sh`; it is the only job whose
