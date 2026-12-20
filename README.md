@@ -40,6 +40,9 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 
 ### As a SwiftPM command plugin
 
+It needs Swift 6.2 or later, the tools version of its manifest. The package
+that uses it may stay on an older tools version (measured: 5.9, with Swift 6.2).
+
 Add the package as a dependency (path or git URL):
 
 ```swift
@@ -164,7 +167,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 71 Swift Testing tests
+swift test             # 73 Swift Testing tests
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
@@ -175,8 +178,9 @@ rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
 [AGENTS.md](AGENTS.md).
 
 Built and tested with Swift 6.2 on Linux and macOS by GitHub Actions. Run by hand on Linux, as a
-plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Not yet tested:
-the plugin inside SwiftPM's sandbox on macOS, and Xcode-generated test IDs.
+plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Every target
+but the plugin builds in the Swift 6 language mode, with complete concurrency checking. Not yet
+tested: Xcode-generated test IDs.
 
 ## Ideas for the next version
 
