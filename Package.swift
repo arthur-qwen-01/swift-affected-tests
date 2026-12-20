@@ -8,11 +8,27 @@ let package = Package(
         .executable(name: "affected-tests", targets: ["affected-tests"]),
         .plugin(name: "AffectedTestsPlugin", targets: ["AffectedTestsPlugin"]),
         .library(name: "AffectedTestsCore", targets: ["AffectedTestsCore"]),
+        .library(name: "AffectedTestsSyntax", targets: ["AffectedTestsSyntax"]),
         .library(name: "AffectedTestsCLI", targets: ["AffectedTestsCLI"]),
+    ],
+    dependencies: [
+        // SwiftParser for SyntaxScanner; 602 is the release for Swift 6.2.
+        // Item 25 of TODOs-Archive.md.
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", "602.0.0"..<"603.0.0"),
     ],
     targets: [
         .target(name: "AffectedTestsCore"),
-        .target(name: "AffectedTestsCLI", dependencies: ["AffectedTestsCore"]),
+        // Its own target, so that a library user who needs only TokenScanner
+        // doesn't build swift-syntax.
+        .target(
+            name: "AffectedTestsSyntax",
+            dependencies: [
+                "AffectedTestsCore",
+                .product(name: "SwiftSyntax", package: "swift-syntax"),
+                .product(name: "SwiftParser", package: "swift-syntax"),
+            ]
+        ),
+        .target(name: "AffectedTestsCLI", dependencies: ["AffectedTestsCore", "AffectedTestsSyntax"]),
         .executableTarget(name: "affected-tests", dependencies: ["AffectedTestsCLI"]),
         .plugin(
             name: "AffectedTestsPlugin",
@@ -26,6 +42,7 @@ let package = Package(
         ),
         .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(name: "AffectedTestsCoreTests", dependencies: ["AffectedTestsCore", "TestSupport"]),
+        .testTarget(name: "AffectedTestsSyntaxTests", dependencies: ["AffectedTestsSyntax", "AffectedTestsCore", "TestSupport"]),
         .testTarget(name: "AffectedTestsCLITests", dependencies: ["AffectedTestsCLI", "AffectedTestsCore", "TestSupport"]),
     ]
 )
