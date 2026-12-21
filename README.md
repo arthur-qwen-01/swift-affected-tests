@@ -166,7 +166,8 @@ Other formats:
   your CI provider. Relative paths are resolved against the top level of the git repository that holds
   the package, as `git diff --name-only` and CI providers give them, so a package in a subdirectory of
   its repository works too; outside git, against the package root. A file that can't be read is an
-  error (exit 1); an empty one means nothing changed. When the list names paths and none of them is
+  error (exit 1); an empty one means nothing changed. Through the plugin, pass a file: SwiftPM gives a
+  command plugin's tool no standard input, so `-` is an error there. When the list names paths and none of them is
   inside the package, the tool selects nothing, as for any change elsewhere, and warns on stderr,
   naming the package root and what relative paths were read from:
 

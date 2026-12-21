@@ -143,8 +143,8 @@ import Testing
     /// True for a token that is part of a regex literal or a string.
     static func isLiteralPart(_ kind: TokenKind) -> Bool {
         switch kind {
-        case .regexSlash, .regexPoundDelimiter, .regexLiteralPattern,
-             .stringQuote, .multilineStringQuote, .singleQuote, .stringSegment, .rawStringPoundDelimiter:
+        case .regexSlash, .regexPoundDelimiter, .regexLiteralPattern, .stringQuote, .multilineStringQuote,
+            .singleQuote, .stringSegment, .rawStringPoundDelimiter:
             true
         default:
             false
