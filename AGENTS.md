@@ -185,8 +185,11 @@ runs yet, which is where a new test starts. `--help` says the rest.
 - **A change that touches only documentation is not built or tested** in CI.
   `Scripts/ci-documentation.md` lists what counts as documentation, as
   regular expressions with a reason each, and `Scripts/ci-changes.sh` reads
-  it. The jobs still run and report, so the required checks pass, and the
-  rows check runs on every change. A pull request compares with main, a push
+  it. The Linux job still runs and reports, and the rows check runs on every
+  change. On macOS a job on Linux decides first, and the macOS job is
+  skipped, which passes the required check without waiting for a macOS
+  runner: two documentation-only pull requests each waited 15 minutes for
+  one, and were cancelled (row 50). A pull request compares with main, a push
   to another branch with where it left main. A pattern is proposed to the
   Maintainer and accepted one at a time, like a coverage exclusion. The
   checks after a merge (below) still run in full.
