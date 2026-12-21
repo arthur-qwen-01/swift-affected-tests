@@ -285,7 +285,9 @@ interface settles, so that a minor version may break it and a patch never
 does. The version covers the command's options, output formats and exit
 codes, the `--format json` schema, the plugin's verb, and the public Swift API
 of the libraries. `--version` prints it, and [CHANGELOG.md](CHANGELOG.md) says
-what each release changes.
+what each release changes. From 0.2.0, each release also holds the binaries as
+one SwiftPM artifact bundle, and its notes end with the `binaryTarget` that
+names it.
 
 ## License
 

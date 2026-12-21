@@ -232,9 +232,13 @@ Decided by the Maintainer on 2026-12-21, in row 28.
   Maintainer tags the merge commit with the version. Only the Maintainer tags,
   which a ruleset on tags can enforce.
 - **The tag starts `.github/workflows/release.yml`**, which refuses a tag
-  that isn't the version, builds the binaries, publishes the release with the
-  changelog's section as its notes, and installs each archive from it again
-  to run it. A pull request that changes the workflow runs its builds without
+  that isn't the version, builds the binaries, packs them into a SwiftPM
+  artifact bundle as well (`Scripts/artifact-bundle.sh`), runs the bundle's
+  binary through a plugin on macOS and on Linux, publishes the release with
+  the changelog's section as its notes, and installs each archive from it
+  again to run it, and the bundle by its URL and checksum
+  (`Scripts/check-artifact-bundle.sh`). A pull request that changes the
+  workflow or those two scripts runs its builds and checks without
   publishing.
 - **Between releases, `--version` prints the last release's version**: the
   plugin builds from source, so the version lives in the source, not in what
