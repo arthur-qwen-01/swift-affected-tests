@@ -4,7 +4,7 @@
 # made.
 #
 # - macOS: one universal binary, arm64 and x86_64, built with the newest Xcode
-#   that ships Swift 6.2.
+#   that ships Swift 6.2, stripped of its symbols and signed again, ad hoc.
 # - Linux: x86_64 and aarch64, linked fully statically with Swift's Static
 #   Linux SDK, so that one binary runs on any distribution, and stripped of
 #   its debug information and symbols. The SDK must match the compiler
@@ -95,13 +95,22 @@ jobs:
         run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
       - name: Build a universal binary
         run: swift build -c release --product affected-tests --arch arm64 --arch x86_64
-      - name: Check and pack it
+      - name: Strip, sign, check and pack it
         run: |
-          binary=.build/apple/Products/Release/affected-tests
+          mkdir -p dist
+          cp .build/apple/Products/Release/affected-tests LICENSE dist/
+          binary=dist/affected-tests
+          ls -l "$binary"
+          # Its symbols: 32.8 MB against 11.7 MB stripped, for 0.1.0's binary.
+          # Stripping invalidates the ad-hoc signature that arm64 requires,
+          # so it is signed again, ad hoc. Row 45.
+          strip "$binary"
+          codesign --force --sign - "$binary"
+          codesign --verify --verbose "$binary"
+          ls -l "$binary"
           lipo "$binary" -verify_arch arm64 x86_64
           [[ "$("$binary" --version)" == "$VERSION" ]]
-          mkdir -p dist
-          cp "$binary" LICENSE dist/
+          "$binary" --help | head -1
           tar -C dist -czf "affected-tests-$VERSION-macos.tar.gz" affected-tests LICENSE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
