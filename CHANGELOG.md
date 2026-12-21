@@ -4,6 +4,25 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.1.2
+
+The plugin with the tool prebuilt, and releases that reach it by themselves.
+The command, its output, the plugin's source and the libraries' API are
+unchanged.
+
+- The plugin comes prebuilt in a package of its own,
+  [swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin),
+  whose `binaryTarget` names the release's artifact bundle: its first run
+  downloads the tool, in about 9 s on Linux, instead of building it and
+  swift-syntax, in about 64 s. This package's plugin still builds the tool
+  from source; the README says which to choose (row 30).
+- After each release, swift-affected-tests-plugin's Update workflow opens the
+  pull request that takes it, with the bundle's checksum from `SHA256SUMS`,
+  its build provenance verified and the plugin's source from the release's
+  tag, and its Tag workflow tags the merge. This release is the first that
+  goes that way (row 47, which closes once it has).
+- `VersionTests` checks that the README's examples name the version (row 47).
+
 ## 0.1.1
 
 Smaller binaries, and the binaries as a SwiftPM artifact bundle. The command,
