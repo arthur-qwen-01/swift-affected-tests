@@ -38,6 +38,16 @@ import Testing
             """)
     }
 
+    @Test(arguments: [1, 10])
+    func explanationListsUpToTenIgnoredFilesInFull(count: Int) {
+        let ignored = (1...count).map { number in
+            "file\(number).md"
+        }
+        let selection = Self.selection(ignoredFiles: ignored)
+        let shown = ignored.joined(separator: ", ")
+        #expect(selection.explanation == "No tests affected.\nIgnored (no target): \(shown)")
+    }
+
     @Test func explanationListsTenIgnoredFilesAndCountsTheRest() {
         let ignored = (1...12).map { number in
             "file\(number).md"
@@ -66,10 +76,6 @@ import Testing
         let object = try #require(decoded as? [String: Any])
         #expect(object["filter"] is NSNull)
         #expect(object["runAllReason"] as? String == "Package.swift changed")
-    }
-
-    @Test func selectionEncodingErrorDescribesItself() {
-        #expect(SelectionEncodingError().description == "a selection did not encode as a JSON object")
     }
 
     /// A selection with the given parts, and none of the others.

@@ -46,6 +46,11 @@ jobs:
       - name: Test and measure coverage
         if: steps.changes.outputs.code == 'true'
         run: Scripts/coverage.sh | tee coverage.txt
+      - name: Build the tool without the default traits, warnings as errors
+        # The configuration without SyntaxScanner is tested on Linux; here it
+        # is only built. Item 26 of TODOs-Archive.md.
+        if: steps.changes.outputs.code == 'true'
+        run: swift build --disable-default-traits --product affected-tests -Xswiftc -warnings-as-errors
       - name: Summary
         if: always()
         env:

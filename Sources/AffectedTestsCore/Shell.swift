@@ -42,12 +42,16 @@ public enum Git {
 extension PackageModel {
     /// Loads the model with `swift package describe --type json`.
     public static func describe(packageAt path: String) throws -> PackageModel {
-        let json = try Shell.run(["swift", "package", "describe", "--type", "json"], in: path)
-        // Skips what comes before the JSON.
-        // - Older toolchains may print warnings there.
-        let start = json.firstIndex(of: "{") ?? json.startIndex
-        let data = Data(json[start...].utf8)
-        return try PackageModel(describeJSON: data)
+        let output = try Shell.run(["swift", "package", "describe", "--type", "json"], in: path)
+        return try PackageModel(describeJSON: Self.json(inDescribeOutput: output))
+    }
+
+    /// The JSON in what `swift package describe` printed: from its first `{`,
+    /// or all of it when it has none, which then fails to decode.
+    /// - Older toolchains may print warnings before the JSON.
+    static func json(inDescribeOutput output: String) -> Data {
+        let start = output.firstIndex(of: "{") ?? output.startIndex
+        return Data(output[start...].utf8)
     }
 }
 

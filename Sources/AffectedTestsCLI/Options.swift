@@ -6,6 +6,8 @@ struct Options: Equatable {
     enum Request: Equatable {
         /// Print the usage.
         case help
+        /// Print the version.
+        case version
         /// Select tests with these options.
         case run(Options)
     }
@@ -18,7 +20,8 @@ struct Options: Equatable {
         modelPath: String?,
         runAllOnUnowned: Bool,
         format: String,
-        explain: Bool
+        explain: Bool,
+        scanner: String
     ) {
         self.base = base
         self.includeUncommitted = includeUncommitted
@@ -28,14 +31,19 @@ struct Options: Equatable {
         self.runAllOnUnowned = runAllOnUnowned
         self.format = format
         self.explain = explain
+        self.scanner = scanner
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
-    /// them, whatever else they hold, or else the options they give. Throws at
-    /// the first argument that is wrong.
+    /// them, whatever else they hold, then the version whenever `--version`
+    /// is, or else the options they give. Throws at the first argument that is
+    /// wrong.
     static func parse(_ arguments: [String]) throws -> Request {
         guard !arguments.contains("-h"), !arguments.contains("--help") else {
             return .help
+        }
+        guard !arguments.contains("--version") else {
+            return .version
         }
         // Collects each option's value, the last one given winning, and the
         // flags given; then builds the options from them.
@@ -56,6 +64,8 @@ struct Options: Equatable {
                 values[argument] = try value(argument)
             case "--format":
                 values[argument] = try Self.format(value(argument))
+            case "--scanner":
+                values[argument] = try Self.scanner(value(argument))
             case "--include-uncommitted", "--run-all-on-unowned", "--explain":
                 flags.insert(argument)
             default:
@@ -70,7 +80,8 @@ struct Options: Equatable {
             modelPath: values["--model"],
             runAllOnUnowned: flags.contains("--run-all-on-unowned"),
             format: values["--format"] ?? "args",
-            explain: flags.contains("--explain")
+            explain: flags.contains("--explain"),
+            scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax")
         )
         return .run(options)
     }
@@ -83,6 +94,28 @@ struct Options: Equatable {
         return value
     }
 
+    /// The value of `--scanner`, when it names a scanner the tool knows.
+    static func scanner(_ value: String) throws -> String {
+        guard ["syntax", "token"].contains(value) else {
+            throw CommandError("unknown scanner \(value)")
+        }
+        return value
+    }
+
+    /// The scanner to use, when the tool is built with it: `syntax` needs
+    /// the `SyntaxScanner` trait, which is on by default. Without it, the
+    /// default fails as `--scanner syntax` does, and doesn't fall back to
+    /// `token`. Item 26 of TODOs-Archive.md.
+    static func builtInScanner(_ scanner: String) throws -> String {
+        guard Self.builtInScanners.contains(scanner) else {
+            throw CommandError("""
+                the \(scanner) scanner is not built in: build the tool with the SyntaxScanner trait, \
+                which is on by default, or pass --scanner token
+                """)
+        }
+        return scanner
+    }
+
     let base: String?
     let includeUncommitted: Bool
     let changedFilesPath: String?
@@ -91,6 +124,14 @@ struct Options: Equatable {
     let runAllOnUnowned: Bool
     let format: String
     let explain: Bool
+    let scanner: String
+
+    /// The scanners the tool is built with.
+    #if SyntaxScanner
+    static let builtInScanners = ["syntax", "token"]
+    #else
+    static let builtInScanners = ["token"]
+    #endif
 
     /// The text `--help` prints.
     static let usage = """
@@ -113,6 +154,10 @@ struct Options: Equatable {
 
     SELECTION
       --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.
+      --scanner syntax          (default) Read each Swift file's imports and tests from its syntax
+                                tree, as SwiftParser parses it.
+      --scanner token           Read them from its tokens, with no parser. Needed when the tool
+                                is built without its SyntaxScanner trait.
 
     OUTPUT
       --format args             (default) One `swift test` argument per line: nothing = run all,
@@ -121,6 +166,10 @@ struct Options: Equatable {
       --format json             Full selection with reasons.
       --format explain          Human-readable explanation.
       --explain                 Also print the explanation to stderr.
+
+    OTHER
+      --version                 Print the version.
+      -h, --help                Print this usage.
 
     EXIT CODES
       0 success, 1 error, 3 (only with --format regex) nothing to run.

@@ -1,0 +1,107 @@
+import Foundation
+
+// A scanner finds the facts the selector needs in a Swift file. Each kind of
+// fact has a protocol of its own, with static requirements, and a scanner
+// takes on the kinds it supports by conforming to their protocols. All of
+// them find their facts in the one `ParsedSource` the scanner reads a file
+// into, so a file is read once whatever the number of kinds. The selector is
+// generic over the scanner, which is chosen when the code is compiled.
+
+/// Reads source into what a scanner finds its facts in.
+///
+/// A scanner's type is `SendableMetatype`: its conformances belong to no
+/// actor, so the selector can call its static methods from any task, as a
+/// `@Sendable` closure.
+public protocol SourceParsing: SendableMetatype {
+    /// What the scanner reads a file into once, such as its tokens or a
+    /// syntax tree.
+    associatedtype ParsedSource
+
+    static func parse(_ source: String) -> ParsedSource
+}
+
+
+/// Finds the modules a file imports.
+public protocol ImportScanning: SourceParsing {
+    static func imports(in source: ParsedSource) -> Set<String>
+}
+
+
+/// Finds the tests a file declares, and the top-level types they are in.
+public protocol TestDeclarationScanning: SourceParsing {
+    static func testDeclarations(in source: ParsedSource) -> TestDeclarations
+}
+
+
+/// Every kind of fact the selector needs.
+public protocol SourceScanning: ImportScanning, TestDeclarationScanning {}
+
+
+extension SourceScanning {
+    /// The facts of `source`, every kind found in the one parse of it.
+    public static func scan(_ source: String) -> SourceFacts {
+        let parsed = Self.parse(source)
+        let declarations = Self.testDeclarations(in: parsed)
+        return SourceFacts(
+            imports: Self.imports(in: parsed),
+            topLevelTypes: declarations.topLevelTypes,
+            freeTestFunctions: declarations.freeTestFunctions,
+            declaresTests: declarations.declaresTests
+        )
+    }
+
+    /// The facts of the file at `path`, or nil when it can't be read, as for
+    /// a deleted file.
+    public static func scan(fileAt path: String) -> SourceFacts? {
+        guard let data = FileManager.default.contents(atPath: path) else {
+            return nil
+        }
+        let source = String(decoding: data, as: UTF8.self)
+        return Self.scan(source)
+    }
+}
+
+
+/// The tests a file declares, as a `TestDeclarationScanning` scanner finds
+/// them.
+public struct TestDeclarations: Equatable, Sendable {
+    public init(topLevelTypes: [String], freeTestFunctions: [String], declaresTests: Bool) {
+        self.topLevelTypes = topLevelTypes
+        self.freeTestFunctions = freeTestFunctions
+        self.declaresTests = declaresTests
+    }
+
+    /// Names of top-level types declared or extended in the file
+    /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
+    public let topLevelTypes: [String]
+    /// Names of top-level functions marked `@Test` (Swift Testing free functions).
+    public let freeTestFunctions: [String]
+    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
+    public let declaresTests: Bool
+}
+
+
+/// What a lightweight, syntax-only scan of one Swift file finds.
+public struct SourceFacts: Equatable, Sendable {
+    public init(
+        imports: Set<String>,
+        topLevelTypes: [String],
+        freeTestFunctions: [String],
+        declaresTests: Bool
+    ) {
+        self.imports = imports
+        self.topLevelTypes = topLevelTypes
+        self.freeTestFunctions = freeTestFunctions
+        self.declaresTests = declaresTests
+    }
+
+    /// Modules named in `import` statements (including `@testable import`).
+    public let imports: Set<String>
+    /// Names of top-level types declared or extended in the file
+    /// (`struct`, `class`, `enum`, `actor`, `extension`). For `extension A.B`, this is `A`.
+    public let topLevelTypes: [String]
+    /// Names of top-level functions marked `@Test` (Swift Testing free functions).
+    public let freeTestFunctions: [String]
+    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
+    public let declaresTests: Bool
+}

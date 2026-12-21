@@ -110,12 +110,22 @@ host's own worktree tool.
 
 ## Building and testing
 
-The package needs Swift 6 (the tests use Swift Testing):
+The package needs Swift 6.2, the tools version of its manifest. Every target
+but the plugin builds in the Swift 6 language mode, with complete concurrency
+checking and Approachable Concurrency's upcoming features; CONVENTIONS.md's
+*Concurrency* says how code keeps to it. The tests use Swift Testing:
 
 ```sh
 swift build
 swift test
 ```
+
+The package's default trait, `SyntaxScanner`, builds the tool with
+swift-syntax. Without it, `swift build --disable-default-traits` and
+`swift test --disable-default-traits`, the tool has only the token scanner;
+both configurations must build and pass, and code or a test that holds in only
+one of them is inside `#if SyntaxScanner`. `Tests/AffectedTestsCLITests/BuiltIn.swift`
+says what a test passes to choose a scanner the tool is built with (row 26).
 
 Where Swift isn't installed, as in a cloud session, run both in the
 `swift:6.2` Docker image. Mount the worktree at its own path
@@ -127,6 +137,20 @@ in its caches, and the same `.build` mounted at another path fails to compile
 - **In a Claude session the Docker daemon may not be running.** `docker info`
   says so; then start `dockerd` in the background. It stopped twice in one
   session; start it again when it does.
+- **The package depends on swift-syntax, which SwiftPM fetches from
+  github.com.** In a Claude session a container reaches it only through the
+  session's proxy, on the host's network and with its certificate authority:
+
+  ```sh
+  docker run --rm --network host -e HTTPS_PROXY="$HTTPS_PROXY" \
+    -e GIT_SSL_CAINFO=/ca.crt -v /root/.ccr/ca-bundle.crt:/ca.crt:ro \
+    -v "$PWD:$PWD" -w "$PWD" swift:6.2 swift package resolve
+  ```
+
+  Resolve once in each build directory: `.build`, and
+  `--scratch-path .build/coverage/linux` for `Scripts/coverage.sh`. After
+  that, the builds and `Scripts/coverage.sh --docker` need no network
+  (measured in row 25).
 - **To compare a command's output between runs in Docker, merge standard
   output and standard error inside the container** (`bash -c '… 2>&1'`).
   Merged outside it, Docker interleaves the two streams differently from run
@@ -149,11 +173,13 @@ runs yet, which is where a new test starts. `--help` says the rest.
 - **Continuous integration** runs the same checks on GitHub.
   `.github/workflows/linux.yml` runs on every push, as `Linux (push)`, and on
   every pull request, as `Linux`, in the `swift:6.2` image:
-  `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh` and
+  `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh`, both
+  again with `--disable-default-traits`, and
   `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
   as `origin/main`). `.github/workflows/macos.yml` runs on pull requests only,
   with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
-  picks: the build and `Scripts/coverage.sh`. A pull request is ready when
+  picks: the build and `Scripts/coverage.sh`, and the tool's build without
+  the default traits. A pull request is ready when
   `Linux` and `macOS` are green, which main's ruleset can require; each run's
   summary shows its coverage table.
 - **A change that touches only documentation is not built or tested** in CI.
@@ -170,8 +196,9 @@ runs yet, which is where a new test starts. `--help` says the rest.
   token may write. Nobody works on that branch, and it reaches no pull request.
 - **After a merge, run the checks on main:** `swift build` with no errors or
   warnings, `swift test` with every test passing, `Scripts/coverage.sh`
-  (`--docker` in a Claude session), and `python3 Docs/check-rows.py`; both
-  scripts must exit 0.
+  (`--docker` in a Claude session), each also with
+  `--disable-default-traits`, and `python3 Docs/check-rows.py`; the scripts
+  must exit 0.
 
 ## Tests
 
@@ -187,13 +214,74 @@ runs yet, which is where a new test starts. `--help` says the rest.
   only a closure supplies stays untested: `Console` was at 41.7% of lines that
   way (row 15).
 
+## Releases and versions
+
+Decided by the Maintainer on 2026-12-21, in row 28.
+
+- **A release is a tag on main**: a semantic version without a `v`, `0.1.0`
+  first. Below 1.0 until the Maintainer declares the interface settled: a
+  minor version for a change that breaks it, a patch for anything else.
+- **The version covers** the command's options, output formats and exit
+  codes, the `--format json` schema, the plugin's verb, and the public Swift
+  API of `AffectedTestsCore`, `AffectedTestsSyntax` and `AffectedTestsCLI`.
+  A change to any of them says in its pull request whether it breaks them.
+- **A release is made in a pull request** that sets `Version.current`
+  (`Sources/AffectedTestsCLI/Version.swift`), which `--version` prints, and
+  adds the release's section at the top of `CHANGELOG.md`, naming the rows it
+  closes, and sets the README's `VERSION=` and its `from:` for this package;
+  `VersionTests` checks that they all agree, and that the README names no
+  release of swift-affected-tests-plugin later than this one. Once it is
+  merged, the Maintainer tags the merge commit with the version. Only the
+  Maintainer tags, which a ruleset on tags can enforce.
+- **The tag starts `.github/workflows/release.yml`**, which refuses a tag
+  that isn't the version, builds the binaries, packs them into a SwiftPM
+  artifact bundle as well (`Scripts/artifact-bundle.sh`), runs the bundle's
+  binary through a plugin on macOS and on Linux, publishes the release with
+  the changelog's section as its notes, and installs each archive from it
+  again to run it, and the bundle by its URL and checksum
+  (`Scripts/check-artifact-bundle.sh`). A pull request that changes the
+  workflow or those two scripts runs its builds and checks without
+  publishing.
+- **swift-affected-tests-plugin takes the release by itself.** Its Update
+  workflow runs daily, or from its Actions tab, and opens the pull request
+  that points it at the release, with the checksum from `SHA256SUMS`, the
+  bundle's build provenance verified and the plugin's source from the tag
+  (row 47). GitHub holds that pull request's CI until the Maintainer
+  approves it, since a bot opened it. The Maintainer merges it, and
+  a workflow there tags its merge commit with the same version, with a
+  deploy key; CI on that tag checks it. So a release takes one tag by hand,
+  here.
+  Only then can the README's `from:` for the plugin name the new version,
+  in a pull request of its own; a patch release doesn't need it.
+- **Between releases, `--version` prints the last release's version**: the
+  plugin builds from source, so the version lives in the source, not in what
+  the workflow writes into its own build.
+- **Releases are built and tested with Swift 6.2 only**, as CI is; the Linux
+  build pins `swift:6.2.4`, which the Static Linux SDK must match. A new Swift
+  version gets a row.
+
 ## Commits
 
 - Tag every commit as WORKFLOW.md says: `FEAT-<5-digit number>:` for work on
   a row, `TECHNICAL:` for housekeeping no row covers.
+- **In a Claude session, first run `git config core.checkStat default`** in
+  the repository's own directory; its worktrees share the setting. The
+  session's global git configuration sets `core.checkstat=minimal`, so git
+  takes a file as unchanged when its size and its modification time in whole
+  seconds match the index. An edit that keeps the size, such as `0.1.1` to
+  `0.1.2`, made in the same second as a checkout, is then missing from
+  `git status`, and from a commit (measured in #42, whose release commit held
+  only the changelog until `VersionTests` failed in CI). Check
+  `git show --stat` after each commit all the same.
 - **Commit identity.** Commits take the identity of the session's own git
   configuration; nothing in the repository sets one. A Claude session ends
   each message with its `Co-Authored-By:` trailer and leaves out the
   `Claude-Session:` line, and a pull request's description leaves out the
   session link: the repository is public, and the Maintainer decided so on
   2026-12-20.
+- **A Claude session signs what it writes on GitHub.** A comment, a review or
+  a reply ends with `-- Claude` on a line of its own, above the
+  `Generated by Claude Code` footer the session adds. It names no model: the
+  model that serves a session can change during it, and model names are not
+  written into the repository's public record. Decided by the Maintainer on
+  2026-12-21.

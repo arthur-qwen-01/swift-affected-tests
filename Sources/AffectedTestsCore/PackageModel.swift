@@ -1,12 +1,12 @@
 import Foundation
 
 /// The parts of a SwiftPM package that test selection needs.
-public struct PackageModel: Codable, Equatable {
-    public enum Kind: String, Codable {
+public struct PackageModel: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case library, executable, test, macro, plugin, snippet, other
     }
 
-    public struct Target: Codable, Equatable {
+    public struct Target: Codable, Equatable, Sendable {
         public init(
             name: String,
             moduleName: String,
@@ -63,6 +63,14 @@ public struct PackageModel: Codable, Equatable {
         self.targets.first { target in
             target.name == name
         }
+    }
+
+    /// True when `path` is the package root or lies inside it, once both are
+    /// normalized.
+    public func contains(_ path: String) -> Bool {
+        let root = Paths.normalize(self.root)
+        let file = Paths.normalize(path)
+        return Paths.isInside(file, root)
     }
 
     /// Absolute path of the package root.
@@ -171,11 +179,8 @@ enum Paths {
         let resolved = tail.reduce(existing.resolvingSymlinksInPath()) { url, component in
             url.appendingPathComponent(component)
         }
-        var result = resolved.path
-        while result.count > 1, result.hasSuffix("/") {
-            result.removeLast()
-        }
-        return result
+        // `path` has no trailing `/`: URL drops it.
+        return resolved.path
     }
 
     /// True when `path` is `directory` or lies inside it.

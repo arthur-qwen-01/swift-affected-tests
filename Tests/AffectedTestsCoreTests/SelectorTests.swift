@@ -71,6 +71,98 @@ import Testing
         #expect(s.changedModules == ["Core"])
     }
 
+    @Test func buildOutputIsNeverAChange() {
+        let options = SelectorOptions(runAllOnUnownedFiles: true)
+        let s = self.select(["/pkg/.build/debug/Core.swift", "/pkg/.swiftpm/config"], options: options)
+        #expect(s.runAllReason == nil)
+        #expect(s.ignoredFiles.isEmpty)
+        #expect(s.runsNothing)
+    }
+
+    @Test func aFileInANestedTargetBelongsToTheDeepestTarget() {
+        let model = PackageModel(
+            root: Self.root,
+            targets: [
+                .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: [], dependencies: []),
+                .init(name: "CoreParts", moduleName: "CoreParts", kind: .library, directory: "/pkg/Sources/Core/Parts", sources: [], dependencies: []),
+            ]
+        )
+        let inner = self.select(["/pkg/Sources/Core/Parts/New.swift"], model: model)
+        let outer = self.select(["/pkg/Sources/Core/New.swift"], model: model)
+        #expect(inner.changedModules == ["CoreParts"])
+        #expect(outer.changedModules == ["Core"])
+    }
+
+    @Test func aDeletedTestFileAddsOnlyAReason() {
+        let deleted = "/pkg/Tests/CoreTests/Removed.swift"
+        let alone = self.select([deleted])
+        let withAnother = self.select([deleted, "/pkg/Tests/CoreTests/CoreTests.swift"])
+        #expect(alone.runsNothing)
+        #expect(withAnother.testTargets.count == 1)
+        let core = withAnother.testTargets[0]
+        #expect(core.types == ["AddTests"])
+        #expect(core.functions == ["freeAdd"])
+        #expect(core.reasons == ["Tests/CoreTests/Removed.swift: deleted", "Tests/CoreTests/CoreTests.swift: test file changed"])
+    }
+
+    @Test func twoChangedFilesInOneTestTargetBothRun() {
+        let s = self.select(["/pkg/Tests/FeatureTests/FeatureTests.swift", "/pkg/Tests/FeatureTests/OtherTests.swift"])
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].types == ["DoubleTests", "OtherTests"])
+        #expect(!s.testTargets[0].all)
+    }
+
+    @Test func aChangedTestFileWithNoSuitesOrTestsRunsTheWholeTarget() {
+        let loose = "/pkg/Tests/FeatureTests/Loose.swift"
+        let files = Self.files.merging([loose: "import XCTest\nfunc testLoose() {}\n"]) { _, new in
+            new
+        }
+        let s = self.select([loose], files: files)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["Tests/FeatureTests/Loose.swift: test file changed; no test containers found, running the whole target"])
+    }
+
+    @Test func anImporterThatCannotBeReadIsLeftOut() {
+        let model = Self.model(addingSource: "/pkg/Tests/CoreTests/Unreadable.swift", toTarget: "CoreTests")
+        let s = self.select(["/pkg/Sources/Core/Core.swift"], model: model)
+        let core = s.testTargets.first { target in
+            target.target == "CoreTests"
+        }
+        #expect(core?.types == ["AddTests"])
+        #expect(core?.functions == ["freeAdd"])
+        #expect(core?.reasons == ["Tests/CoreTests/CoreTests.swift: imports Core"])
+    }
+
+    @Test func aHelperImportingAnAffectedModuleRunsTheWholeTarget() {
+        let helper = "/pkg/Tests/FeatureTests/FeatureHelpers.swift"
+        let model = Self.model(addingSource: helper, toTarget: "FeatureTests")
+        let files = Self.files.merging([helper: "import Feature\nenum FeatureHelpers { static let n = 1 }\n"]) { _, new in
+            new
+        }
+        let s = self.select(["/pkg/Sources/Feature/Feature.swift"], model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/FeatureHelpers.swift: helper imports Feature"))
+    }
+
+    @Test func aSelectorWorksWithAnotherScanner() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let source = try directory.write("", to: "Sources/Core/Core.swift")
+        let test = try directory.write("uses Core\nsuite CoreSuite\ntest checksCore\n", to: "Tests/CoreTests/CoreTests.swift")
+        let other = try directory.write("uses Other\ntest checksOther\n", to: "Tests/CoreTests/OtherTests.swift")
+        let targets: [PackageModel.Target] = [
+            .init(name: "Core", moduleName: "Core", kind: .library, directory: directory.path(of: "Sources/Core"), sources: [source], dependencies: []),
+            .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test, other], dependencies: ["Core"]),
+        ]
+        let selector = Selector(model: PackageModel(root: directory.path, targets: targets), scanner: LineScanner.self)
+        let selection = selector.select(changedFiles: [source])
+        #expect(selection.filterRegex == #"^CoreTests\.(?:CoreSuite)/|^CoreTests\.(?:checksCore)\("#)
+    }
+
     @Test func optionsDefaultToTheManifestsAndIgnoringUnownedFiles() {
         let options = SelectorOptions()
         #expect(!options.runAllOnUnownedFiles)
@@ -93,24 +185,34 @@ import Testing
         #expect(selection.filterRegex == #"^CoreTests\.(?:core)\("#)
     }
 
-    @Test func nestedSuitesRunTheWholeTestTarget() {
-        let selector = Selector(model: Self.nestedModel) { path in
-            Self.nestedFiles[path].map(SourceScanner.scan)
-        }
-        let selection = selector.select(changedFiles: ["/pkg/Tests/NestedTests/NestedTests.swift"])
-        #expect(selection.testTargets.map(\.target) == ["NestedTests"])
-        #expect(selection.testTargets[0].all)
-        #expect(selection.filterRegex == #"^NestedTests\."#)
-        #expect(selection.testTargets[0].reasons == [
-            "Tests/NestedTests/NestedTests.swift: test file changed; declares names the filter cannot match, running the whole target",
-        ])
-    }
-
-    func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
-        let selector = Selector(model: Self.model, options: options) { path in
-            Self.files[path].map(SourceScanner.scan)
+    func select(
+        _ changed: [String],
+        options: SelectorOptions = .init(),
+        model: PackageModel = Self.model,
+        files: [String: String] = Self.files
+    ) -> Selection {
+        let selector = Selector(model: model, options: options) { path in
+            files[path].map(TokenScanner.scan)
         }
         return selector.select(changedFiles: changed)
+    }
+
+    /// The package layout with one more source in the test target `name`.
+    static func model(addingSource source: String, toTarget name: String) -> PackageModel {
+        let targets = Self.model.targets.map { target in
+            guard target.name == name else {
+                return target
+            }
+            return PackageModel.Target(
+                name: target.name,
+                moduleName: target.moduleName,
+                kind: target.kind,
+                directory: target.directory,
+                sources: target.sources + [source],
+                dependencies: target.dependencies
+            )
+        }
+        return PackageModel(root: Self.root, targets: targets)
     }
 
     static let root = "/pkg"
@@ -136,25 +238,6 @@ import Testing
             ),
         ]
     )
-
-    /// Layout for `nestedSuitesRunTheWholeTestTarget`: one test target whose
-    /// only file declares its suite inside another type, which a filter of
-    /// top-level names cannot match.
-    static let nestedModel = PackageModel(
-        root: Self.root,
-        targets: [
-            .init(name: "NestedTests", moduleName: "NestedTests", kind: .test, directory: "/pkg/Tests/NestedTests", sources: ["/pkg/Tests/NestedTests/NestedTests.swift"], dependencies: []),
-        ]
-    )
-
-    static let nestedFiles: [String: String] = [
-        "/pkg/Tests/NestedTests/NestedTests.swift": """
-            import Testing
-            enum Outer {
-                @Suite struct Inner { @Test func something() {} }
-            }
-            """,
-    ]
 
     static let files: [String: String] = [
         "/pkg/Tests/CoreTests/CoreTests.swift": """
