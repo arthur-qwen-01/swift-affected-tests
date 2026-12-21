@@ -11,6 +11,16 @@ let package = Package(
         .library(name: "AffectedTestsSyntax", targets: ["AffectedTestsSyntax"]),
         .library(name: "AffectedTestsCLI", targets: ["AffectedTestsCLI"]),
     ],
+    traits: [
+        // The tool's SyntaxScanner, which builds swift-syntax with the tool.
+        // A package that only wants the plugin may turn it off, and pass
+        // `--scanner token`. Item 26 of TODOs-Archive.md.
+        .trait(
+            name: "SyntaxScanner",
+            description: "Builds the tool with SyntaxScanner, its default scanner, and swift-syntax with it."
+        ),
+        .default(enabledTraits: ["SyntaxScanner"]),
+    ],
     dependencies: [
         // SwiftParser for SyntaxScanner; 602 is the release for Swift 6.2.
         // Item 25 of TODOs-Archive.md.
@@ -28,7 +38,13 @@ let package = Package(
                 .product(name: "SwiftParser", package: "swift-syntax"),
             ]
         ),
-        .target(name: "AffectedTestsCLI", dependencies: ["AffectedTestsCore", "AffectedTestsSyntax"]),
+        .target(
+            name: "AffectedTestsCLI",
+            dependencies: [
+                "AffectedTestsCore",
+                .target(name: "AffectedTestsSyntax", condition: .when(traits: ["SyntaxScanner"])),
+            ]
+        ),
         .executableTarget(name: "affected-tests", dependencies: ["AffectedTestsCLI"]),
         .plugin(
             name: "AffectedTestsPlugin",

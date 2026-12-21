@@ -3,6 +3,7 @@ import Foundation
 import Testing
 
 @Suite struct OptionsTests {
+    #if SyntaxScanner
     @Test func noArgumentsGiveTheDefaults() throws {
         let request = try Options.parse([])
         let expected = Options(
@@ -18,6 +19,14 @@ import Testing
         )
         #expect(request == .run(expected))
     }
+    #else
+    @Test func withoutTheTraitTheDefaultScannerIsAnError() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse([])
+        }
+        #expect(error?.description.hasPrefix("the syntax scanner is not built in") == true)
+    }
+    #endif
 
     @Test func everyOptionIsRead() throws {
         let arguments = [
@@ -46,8 +55,8 @@ import Testing
     }
 
     @Test func theLastValueOfAnOptionWins() throws {
-        let last = try Options.parse(["--format", "json", "--format", "regex"])
-        let only = try Options.parse(["--format", "regex"])
+        let last = try Options.parse(BuiltIn.scannerArguments + ["--format", "json", "--format", "regex"])
+        let only = try Options.parse(BuiltIn.scannerArguments + ["--format", "regex"])
         #expect(last == only)
     }
 
@@ -100,5 +109,18 @@ import Testing
             try Options.parse(["--scanner", "regex"])
         }
         #expect(error?.description == "unknown scanner regex")
+    }
+
+    @Test(arguments: Options.builtInScanners)
+    func builtInScannerAcceptsTheScannersBuiltIn(scanner: String) throws {
+        #expect(try Options.builtInScanner(scanner) == scanner)
+    }
+
+    @Test func builtInScannerRejectsAScannerNotBuiltIn() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.builtInScanner("regex")
+        }
+        let expected = "the regex scanner is not built in: build the tool with the SyntaxScanner trait, which is on by default, or pass --scanner token"
+        #expect(error?.description == expected)
     }
 }
