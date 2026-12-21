@@ -4,11 +4,12 @@
 # made.
 #
 # - macOS: one universal binary, arm64 and x86_64, built with the newest Xcode
-#   that ships Swift 6.2.
+#   that ships Swift 6.2, stripped of its symbols and signed again, ad hoc.
 # - Linux: x86_64 and aarch64, linked fully statically with Swift's Static
-#   Linux SDK, so that one binary runs on any distribution. The SDK must match
-#   the compiler exactly, so the image is pinned to swift:6.2.4, and the SDK's
-#   checksum is the one swift.org lists for it.
+#   Linux SDK, so that one binary runs on any distribution, and stripped of
+#   its debug information and symbols. The SDK must match the compiler
+#   exactly, so the image is pinned to swift:6.2.4, and the SDK's checksum is
+#   the one swift.org lists for it.
 #
 # The tag must equal Version.current in Sources/AffectedTestsCLI/Version.swift,
 # which `--version` prints, and CHANGELOG.md's newest release; a tag that
@@ -94,13 +95,22 @@ jobs:
         run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
       - name: Build a universal binary
         run: swift build -c release --product affected-tests --arch arm64 --arch x86_64
-      - name: Check and pack it
+      - name: Strip, sign, check and pack it
         run: |
-          binary=.build/apple/Products/Release/affected-tests
+          mkdir -p dist
+          cp .build/apple/Products/Release/affected-tests LICENSE dist/
+          binary=dist/affected-tests
+          ls -l "$binary"
+          # Its symbols: 32.8 MB against 11.7 MB stripped, for 0.1.0's binary.
+          # Stripping invalidates the ad-hoc signature that arm64 requires,
+          # so it is signed again, ad hoc. Row 45.
+          strip "$binary"
+          codesign --force --sign - "$binary"
+          codesign --verify --verbose "$binary"
+          ls -l "$binary"
           lipo "$binary" -verify_arch arm64 x86_64
           [[ "$("$binary" --version)" == "$VERSION" ]]
-          mkdir -p dist
-          cp "$binary" LICENSE dist/
+          "$binary" --help | head -1
           tar -C dist -czf "affected-tests-$VERSION-macos.tar.gz" affected-tests LICENSE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -128,17 +138,27 @@ jobs:
           for arch in x86_64 aarch64; do
             swift build -c release --product affected-tests --swift-sdk "$arch-swift-linux-musl"
           done
-      - name: Check and pack them
+      - name: Strip, check and pack them
         run: |
           for arch in x86_64 aarch64; do
-            binary=".build/$arch-swift-linux-musl/release/affected-tests"
+            mkdir -p "dist/$arch"
+            cp ".build/$arch-swift-linux-musl/release/affected-tests" LICENSE "dist/$arch/"
+            binary="dist/$arch/affected-tests"
+            # The build keeps its debug information, Foundation's included:
+            # 187 MB against 66 MB stripped, for 0.1.0's x86_64 binary. The
+            # toolchain's llvm-objcopy strips both architectures; GNU strip
+            # reads only the host's. Row 45.
+            llvm-objcopy --strip-all "$binary"
+            if grep -qE '\.debug_|\.symtab' <<< "$(readelf -S --wide "$binary")"; then
+              echo "::error::$binary still has debug information or symbols"
+              exit 1
+            fi
             # A static binary asks for no program interpreter.
             if grep -q 'program interpreter' <<< "$(readelf -l "$binary")"; then
               echo "::error::$binary is not static"
               exit 1
             fi
-            mkdir -p "dist/$arch"
-            cp "$binary" LICENSE "dist/$arch/"
+            ls -l "$binary"
             tar -C "dist/$arch" -czf "affected-tests-$VERSION-linux-$arch.tar.gz" affected-tests LICENSE
           done
           [[ "$(dist/x86_64/affected-tests --version)" == "$VERSION" ]]
@@ -147,6 +167,32 @@ jobs:
           name: linux
           path: affected-tests-*-linux-*.tar.gz
           if-no-files-found: error
+
+  run-linux:
+    name: Run the Linux binary (${{ matrix.arch }})
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCHIVE: affected-tests-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+      - name: Run the stripped binary on its own architecture
+        # The build job runs only the x86_64 one; the install jobs run both,
+        # but only once the release is published.
+        run: |
+          tar -xzf "$ARCHIVE"
+          [[ "$(./affected-tests --version)" == "$VERSION" ]]
+          ./affected-tests --help | head -1
 
   bundle:
     name: Pack the artifact bundle
@@ -211,7 +257,7 @@ jobs:
   publish:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: [version, macos, linux, bundle, bundle-macos, bundle-linux]
+    needs: [version, macos, linux, run-linux, bundle, bundle-macos, bundle-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
