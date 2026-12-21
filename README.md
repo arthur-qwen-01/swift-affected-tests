@@ -104,11 +104,10 @@ the output of a run with `--explain`.
 
 Each release on GitHub carries the tool prebuilt, so that CI can run it
 without building swift-syntax: one universal binary for macOS (arm64 and
-x86_64), and one for Linux on x86_64 and on aarch64, linked statically and
-stripped so that
-it runs on any distribution. Each archive holds the binary and the license;
-`SHA256SUMS` lists their checksums, and each has a build provenance
-attestation that `gh attestation verify` checks:
+x86_64), and one for Linux on x86_64 and on aarch64, linked statically, so
+that it runs on any distribution, and stripped. Each archive holds the binary
+and the license; `SHA256SUMS` lists their checksums, and each has a build
+provenance attestation that `gh attestation verify` checks:
 
 ```sh
 VERSION=0.1.0
