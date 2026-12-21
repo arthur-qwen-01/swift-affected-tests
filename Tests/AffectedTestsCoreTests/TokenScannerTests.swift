@@ -30,4 +30,47 @@ import Testing
         #expect(TokenScanner.imports(in: parsed) == ["Testing", "Core"])
         #expect(TokenScanner.testDeclarations(in: parsed) == declarations)
     }
+
+    @Test func aRegexAfterAKeywordThatAnExpressionFollowsIsBlanked() {
+        let facts = TokenScanner.scan("""
+        func pattern() -> Regex<Substring> { return /{/ }
+        struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test func aBackslashEscapesTheSlashAfterItInARegex() {
+        let facts = TokenScanner.scan(#"""
+        let pattern = /a\/{/
+        struct After {}
+        """#)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test func aSlashWithNoClosingSlashOnItsLineIsNoRegex() {
+        let facts = TokenScanner.scan("""
+        let pattern = /{
+        struct Inside {}
+        """)
+        #expect(facts.topLevelTypes.isEmpty)
+    }
+
+    @Test func anExtendedRegexLeftOpenRunsToTheEnd() {
+        let facts = TokenScanner.scan("""
+        let pattern = #/ {
+        struct Hidden {}
+        """)
+        #expect(facts.topLevelTypes.isEmpty)
+    }
+
+    @Test func anAtSignAtTheEndNamesNoAttribute() {
+        let facts = TokenScanner.scan("struct Value {}\n@")
+        #expect(facts.topLevelTypes == ["Value"])
+        #expect(!facts.declaresTests)
+    }
+
+    @Test func xCTestCaseWithNothingBeforeItIsNoSuperclass() {
+        let facts = TokenScanner.scan("XCTestCase")
+        #expect(!facts.declaresTests)
+    }
 }
