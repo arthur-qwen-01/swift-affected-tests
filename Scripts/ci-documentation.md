@@ -44,3 +44,7 @@ rule.
 
 # The workflows themselves.
 ^\.github/
+
+# VersionTests reads CHANGELOG.md, whose newest release must be the version
+# that --version prints. Item 28 of TODOs-Archive.md.
+^CHANGELOG\.md$
