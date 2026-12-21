@@ -276,8 +276,6 @@ tested: Xcode-generated test IDs.
 
 ## Ideas for the next version
 
-- Per-symbol selection with IndexStoreDB (changed declarations → references → tests).
-- Per-test coverage maps from a nightly run, to narrow within files.
 - Local path-dependency packages and Xcode projects (`xcodebuild -only-testing`).
 
 ## Releases
