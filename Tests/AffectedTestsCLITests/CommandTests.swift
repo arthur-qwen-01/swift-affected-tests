@@ -137,8 +137,10 @@ import Testing
         }
         let streams = try Streams(in: directory, input: "")
         // A handle opened only for writing fails every read, with the
-        // "Bad file descriptor" that the plugin's closed input gives.
-        let path = try directory.write("", to: "write-only.txt")
+        // "Bad file descriptor" that the plugin's closed input gives. The file
+        // isn't empty: Foundation on macOS reads an empty file as no data
+        // without a read.
+        let path = try directory.write("Sources/Core/Core.swift\n", to: "write-only.txt")
         let unreadable = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
         let console = Console(output: streams.output, error: streams.error, input: unreadable)
         let arguments = ["--model", package.path(of: "model.json"), "--changed-files", "-"]
