@@ -86,7 +86,7 @@ jobs:
       - name: Check and pack it
         run: |
           binary=.build/apple/Products/Release/affected-tests
-          lipo -verify_arch "$binary" arm64 x86_64
+          lipo "$binary" -verify_arch arm64 x86_64
           [[ "$("$binary" --version)" == "$VERSION" ]]
           mkdir -p dist
           cp "$binary" LICENSE dist/
