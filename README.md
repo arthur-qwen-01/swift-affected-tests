@@ -40,12 +40,36 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 
 ### As a SwiftPM command plugin
 
-It needs Swift 6.2 or later, the tools version of its manifest. The package
-that uses it may stay on an older tools version (measured: 5.9, with Swift 6.2).
+Two packages offer the plugin, with the same verb and the same options:
 
-The tool depends on [swift-syntax](https://github.com/swiftlang/swift-syntax),
-which SwiftPM fetches from GitHub and builds with it, so the plugin's first run
-takes longer. The package's default trait, `SyntaxScanner`, brings it in; turn
+- [swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)
+  holds only the plugin and the tool prebuilt, from a release's artifact
+  bundle (see [Releases](#releases)). Its first run downloads the bundle, which
+  SwiftPM checks against the checksum in its manifest, and builds nothing;
+  SwiftPM doesn't fetch swift-syntax at all. Measured on Linux with Swift
+  6.2.4, from a sample package's clean first `swift package affected-tests`:
+  8 s, of which 5.5 s is the 52.6 MB download; on GitHub's runners the
+  download took 2.5 s to 3.8 s, on macOS and on Linux. Its CI runs the plugin
+  on macOS and on Linux, x86_64 and arm64, after every change.
+
+  ```swift
+  dependencies: [
+      .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "0.1.1"),
+  ],
+  ```
+
+  Its version is the version of the tool it holds.
+- This package builds the tool from source, as below. Use it to run a branch
+  or a local copy of the tool, or to build the tool instead of downloading it.
+
+Both need Swift 6.2 or later, the tools version of their manifests. The
+package that uses them may stay on an older tools version (measured: 5.9,
+with Swift 6.2).
+
+Built from source, the tool depends on
+[swift-syntax](https://github.com/swiftlang/swift-syntax), which SwiftPM
+fetches from GitHub and builds with it, so the plugin's first run takes
+longer. The package's default trait, `SyntaxScanner`, brings it in; turn
 the trait off and the tool is built without swift-syntax and without its
 default scanner, so every run then needs `--scanner token` (see
 [Scanners](#scanners)). SwiftPM still fetches swift-syntax, but doesn't build
@@ -53,12 +77,12 @@ it. Measured on Linux with 4 cores, from a sample package's clean first
 `swift package affected-tests`, which builds the tool for debugging: 63.7 s
 with the trait, 7.9 s without it. Later runs reuse the build.
 
-Add the package as a dependency, from a release (see [Releases](#releases)), a
-path or a branch:
+To build it from source, add this package as a dependency, from a release
+(see [Releases](#releases)), a path or a branch:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.0"),
+    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.1"),
     // or .package(path: "../affected-tests"), or .package(url: "…", branch: "main")
 ],
 ```
@@ -124,7 +148,9 @@ Without `gh`, the same files are at
 `https://github.com/snofla/swift-affected-tests/releases/download/$VERSION/$ARCHIVE`.
 The binary still runs your own `swift package describe`, so it needs a Swift
 toolchain on the machine; the releases are built and tested with Swift 6.2.
-The plugin still builds the tool from source.
+[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)
+runs these binaries through the plugin; this package's own plugin builds the
+tool from source.
 
 ### As a standalone tool
 
@@ -287,7 +313,8 @@ codes, the `--format json` schema, the plugin's verb, and the public Swift API
 of the libraries. `--version` prints it, and [CHANGELOG.md](CHANGELOG.md) says
 what each release changes. Every release after 0.1.0 also holds the binaries
 as one SwiftPM artifact bundle, and its notes end with the `binaryTarget` that
-names it.
+names it. After each release, swift-affected-tests-plugin takes the bundle in
+a pull request of its own, and is tagged with the same version.
 
 ## License
 
