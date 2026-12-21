@@ -57,7 +57,7 @@ jobs:
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          version=$(sed -nE 's/^ *public static let current = "([^"]+)"$/\1/p' Sources/AffectedTestsCLI/Version.swift)
+          version=$(sed -nE 's/^ *"([^"]+)"$/\1/p' Sources/AffectedTestsCLI/Version.swift)
           newest=$(sed -nE 's/^## (.+)$/\1/p' CHANGELOG.md | head -1)
           echo "Version.swift: $version; CHANGELOG.md: $newest; tag: ${TAG:-none}"
           if [[ -z "$version" || "$version" != "$newest" ]]; then
