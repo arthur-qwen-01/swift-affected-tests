@@ -53,11 +53,13 @@ it. Measured on Linux with 4 cores, from a sample package's clean first
 `swift package affected-tests`, which builds the tool for debugging: 63.7 s
 with the trait, 7.9 s without it. Later runs reuse the build.
 
-Add the package as a dependency (path or git URL):
+Add the package as a dependency, from a release (see [Releases](#releases)), a
+path or a branch:
 
 ```swift
 dependencies: [
-    .package(path: "../affected-tests"),   // or .package(url: "…", branch: "main")
+    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.0"),
+    // or .package(path: "../affected-tests"), or .package(url: "…", branch: "main")
 ],
 ```
 
@@ -97,6 +99,32 @@ errors and warnings as diagnostics, on standard error, and standard output
 holds only the result. `--explain`'s explanation, which the tool writes to standard error,
 comes out of the plugin on standard output, after the result: don't capture
 the output of a run with `--explain`.
+
+### From a release
+
+Each release on GitHub carries the tool prebuilt, so that CI can run it
+without building swift-syntax: one universal binary for macOS (arm64 and
+x86_64), and one for Linux on x86_64 and on aarch64, linked statically so that
+it runs on any distribution. Each archive holds the binary and the license;
+`SHA256SUMS` lists their checksums, and each has a build provenance
+attestation that `gh attestation verify` checks:
+
+```sh
+VERSION=0.1.0
+ARCHIVE=affected-tests-$VERSION-linux-x86_64.tar.gz   # or -linux-aarch64, -macos
+gh release download "$VERSION" --repo snofla/swift-affected-tests \
+  --pattern "$ARCHIVE" --pattern SHA256SUMS
+grep " $ARCHIVE\$" SHA256SUMS | shasum -a 256 -c -
+gh attestation verify "$ARCHIVE" --repo snofla/swift-affected-tests
+tar -xzf "$ARCHIVE" affected-tests
+./affected-tests --version
+```
+
+Without `gh`, the same files are at
+`https://github.com/snofla/swift-affected-tests/releases/download/$VERSION/$ARCHIVE`.
+The binary still runs your own `swift package describe`, so it needs a Swift
+toolchain on the machine; the releases are built and tested with Swift 6.2.
+The plugin still builds the tool from source.
 
 ### As a standalone tool
 
@@ -251,6 +279,15 @@ tested: Xcode-generated test IDs.
 - Per-symbol selection with IndexStoreDB (changed declarations → references → tests).
 - Per-test coverage maps from a nightly run, to narrow within files.
 - Local path-dependency packages and Xcode projects (`xcodebuild -only-testing`).
+
+## Releases
+
+A release is a tag such as `0.1.0`: a semantic version, below 1.0 while the
+interface settles, so that a minor version may break it and a patch never
+does. The version covers the command's options, output formats and exit
+codes, the `--format json` schema, the plugin's verb, and the public Swift API
+of the libraries. `--version` prints it, and [CHANGELOG.md](CHANGELOG.md) says
+what each release changes.
 
 ## License
 
