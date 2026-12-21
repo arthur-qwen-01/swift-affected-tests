@@ -29,6 +29,30 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test(arguments: BuiltIn.scannerChoices)
+    func eachScannerFindsTheImporters(arguments: [String]) throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "Sources/Core/Core.swift", arguments)
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+    }
+
+    #if !SyntaxScanner
+    @Test func withoutTheTraitTheSyntaxScannerIsAnError() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "Sources/Core/Core.swift", ["--scanner", "syntax"])
+        #expect(run.status == 1)
+        #expect(run.output.isEmpty)
+        #expect(run.errors.first?.hasPrefix("error: the syntax scanner is not built in") == true)
+    }
+    #endif
+
     @Test func aManifestChangeRunsEverything() throws {
         let package = try Self.package()
         defer {
@@ -102,6 +126,42 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test func standardInputThatCannotBeReadIsAnErrorNotACrash() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let streams = try Streams(in: directory, input: "")
+        // A handle opened only for writing fails every read, with the
+        // "Bad file descriptor" that the plugin's closed input gives. The file
+        // isn't empty: Foundation on macOS reads an empty file as no data
+        // without a read.
+        let path = try directory.write("Sources/Core/Core.swift\n", to: "write-only.txt")
+        let unreadable = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
+        let console = Console(output: streams.output, error: streams.error, input: unreadable)
+        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", "-"]
+        let status = Command.run(BuiltIn.scannerArguments + arguments, console: console)
+        #expect(status == 1)
+        #expect(try streams.written().isEmpty)
+        let error = "error: cannot read standard input for --changed-files -; through the plugin, which gives the tool none, pass the list in a file"
+        #expect(try streams.errors() == [error])
+    }
+
+    @Test func anEmptyStandardInputIsAnEmptyList() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", "-"], input: "")
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors.isEmpty)
+    }
+
     @Test func anAbsoluteChangedFileIsTakenAsItIs() throws {
         let package = try Self.package()
         defer {
@@ -133,6 +193,35 @@ import Testing
         }
         let run = try Self.run(directory, changing: "Sources/Core/Core.swift")
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+    }
+
+    @Test func aListThatMissesThePackageIsWarnedAbout() throws {
+        let repository = try Self.package(in: "tools/affected")
+        defer {
+            repository.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        // The root as the model gives it, and the top level as git does.
+        // - On macOS the two can differ in spelling, as /var and
+        //   /private/var.
+        let root = repository.path(of: "tools/affected")
+        let top = try Git.topLevel(of: repository.path)
+        let run = try Self.run(repository, changing: "Sources/Core/Core.swift\nREADME.md")
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors == ["warning: no path in the --changed-files list (2 read) is inside the package at \(root); relative paths are read from \(top)"])
+    }
+
+    @Test func aListWithOnePathInsideThePackageIsNotWarnedAbout() throws {
+        let repository = try Self.package(in: "tools/affected")
+        defer {
+            repository.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: repository.path)
+        let run = try Self.run(repository, changing: "README.md\ntools/affected/Sources/Core/Core.swift")
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(run.errors.isEmpty)
     }
 
     @Test func aChangedFilesListThatCannotBeReadIsAnError() throws {
@@ -211,7 +300,7 @@ import Testing
         console.write("a")
         console.write("b")
         console.writeError("c")
-        #expect(console.readInput() == Data("input".utf8))
+        #expect(try console.readInput() == Data("input".utf8))
         #expect(try streams.written() == ["a", "b"])
         #expect(try streams.errors() == ["c"])
     }
@@ -224,8 +313,9 @@ import Testing
         return try Self.run(["--model", model, "--changed-files", changes] + arguments)
     }
 
-    /// Runs the command with `arguments`, and `input` as its standard input,
-    /// on files in a directory of its own.
+    /// Runs the command with `arguments`, after those that choose the scanner
+    /// the tool is built with, and `input` as its standard input, on files in
+    /// a directory of its own.
     static func run(_ arguments: [String], input: String = "") throws -> Run {
         let directory = try TemporaryDirectory()
         defer {
@@ -233,7 +323,7 @@ import Testing
         }
         let streams = try Streams(in: directory, input: input)
         let console = Console(output: streams.output, error: streams.error, input: streams.input)
-        let status = Command.run(arguments, console: console)
+        let status = Command.run(BuiltIn.scannerArguments + arguments, console: console)
         return Run(status: status, output: try streams.written(), errors: try streams.errors())
     }
 

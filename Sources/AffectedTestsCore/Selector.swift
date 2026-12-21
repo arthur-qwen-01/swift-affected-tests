@@ -6,16 +6,22 @@ import Foundation
 /// 2. Changed source targets, and all targets that depend on them, are "affected".
 /// 3. A test file is selected when it imports an affected module, or when it changed itself.
 /// 4. A selected file contributes its top-level types and `@Test` functions to the filter.
-public struct Selector {
-    /// - Parameter readFile: reads a file; `SourceScanner.scan(fileAt:)` when nil.
+///
+/// `Scanner` finds the facts of a file: `TokenScanner` unless another is
+/// named, as in `Selector(model: model, scanner: OtherScanner.self)`.
+public struct Selector<Scanner: SourceScanning>: Sendable {
+    /// - Parameters:
+    ///   - scanner: the scanner the selector reads files with.
+    ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
     public init(
         model: PackageModel,
         options: SelectorOptions = .init(),
-        readFile: ((String) -> SourceFacts?)? = nil
+        scanner: Scanner.Type,
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
         self.model = model.normalized()
         self.options = options
-        self.readFile = readFile ?? SourceScanner.scan(fileAt:)
+        self.readFile = readFile ?? Scanner.scan(fileAt:)
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -228,11 +234,24 @@ public struct Selector {
     public let model: PackageModel
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
-    public let readFile: (String) -> SourceFacts?
+    public let readFile: @Sendable (String) -> SourceFacts?
 }
 
 
-public struct SelectorOptions {
+extension Selector where Scanner == TokenScanner {
+    /// A selector with today's scanner, `TokenScanner`.
+    /// - Parameter readFile: reads a file; `TokenScanner.scan(fileAt:)` when nil.
+    public init(
+        model: PackageModel,
+        options: SelectorOptions = .init(),
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
+    ) {
+        self.init(model: model, options: options, scanner: TokenScanner.self, readFile: readFile)
+    }
+}
+
+
+public struct SelectorOptions: Sendable {
     public init(
         runAllOnUnownedFiles: Bool = false,
         runAllFiles: [String] = ["Package.swift", "Package.resolved"]
@@ -249,8 +268,8 @@ public struct SelectorOptions {
 
 
 /// The result of selecting tests for a set of changed files.
-public struct Selection: Codable, Equatable {
-    public struct TestTargetSelection: Codable, Equatable {
+public struct Selection: Codable, Equatable, Sendable {
+    public struct TestTargetSelection: Codable, Equatable, Sendable {
         public init(
             target: String,
             moduleName: String,
@@ -407,13 +426,8 @@ extension Selection.TestTargetSelection {
     }
 
     /// This selection with the suites and free tests a file declares, for
-    /// `reason`; running the whole target when the scanner found none in it,
-    /// or when it declares names that a filter of top-level names cannot
-    /// match, such as a suite nested inside another type.
+    /// `reason`; running the whole target when the scanner found none in it.
     func including(_ facts: SourceFacts, from file: String, reason: String) -> Self {
-        guard !facts.declaresNestedTypes else {
-            return self.runningAll(because: "\(file): \(reason); declares names the filter cannot match, running the whole target")
-        }
         guard !facts.topLevelTypes.isEmpty || !facts.freeTestFunctions.isEmpty else {
             return self.runningAll(because: "\(file): \(reason); no test containers found, running the whole target")
         }

@@ -1,22 +1,11 @@
 import Foundation
 
 extension Selection {
+    /// The selection as JSON, with `filter` and `swiftTestArguments` added.
     public func json() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let encoded = try encoder.encode(self)
-        let decoded = try JSONSerialization.jsonObject(with: encoded)
-        guard let fields = decoded as? [String: Any] else {
-            throw SelectionEncodingError()
-        }
-        let derived: [String: Any] = [
-            "filter": self.filterRegex ?? NSNull(),
-            "swiftTestArguments": self.swiftTestArguments,
-        ]
-        let object = fields.merging(derived) { _, new in
-            new
-        }
-        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        let data = try encoder.encode(JSONDocument(selection: self))
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -138,11 +127,26 @@ extension Selection.TestTargetSelection {
 }
 
 
-/// Thrown when a selection does not encode as a JSON object.
-public struct SelectionEncodingError: Error, CustomStringConvertible {
-    public init() {}
-
-    public var description: String {
-        "a selection did not encode as a JSON object"
+/// What `Selection.json()` encodes: the selection's own fields, and the
+/// filter and the arguments derived from them, in one object.
+struct JSONDocument: Encodable {
+    enum DerivedKey: String, CodingKey {
+        case filter
+        case swiftTestArguments
     }
+
+    init(selection: Selection) {
+        self.selection = selection
+    }
+
+    /// Encodes the selection's fields, then the derived ones into the same
+    /// object; `filter` is `null` when there is no filter.
+    func encode(to encoder: any Encoder) throws {
+        try self.selection.encode(to: encoder)
+        var container = encoder.container(keyedBy: DerivedKey.self)
+        try container.encode(self.selection.filterRegex, forKey: .filter)
+        try container.encode(self.selection.swiftTestArguments, forKey: .swiftTestArguments)
+    }
+
+    let selection: Selection
 }

@@ -33,7 +33,6 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
-| Selected file declaring a type inside another type, or extending a dotted name (`extension A.B`) | run the **whole test target** |
 | File outside every target (README, CI config, …) | ignored, or run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |
 
@@ -41,11 +40,59 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 
 ### As a SwiftPM command plugin
 
-Add the package as a dependency (path or git URL):
+Two packages offer the plugin, with the same verb and the same options:
+
+- [swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)
+  holds only the plugin and the tool prebuilt, from a release's artifact
+  bundle (see [Releases](#releases)). Its first run downloads the bundle, which
+  SwiftPM checks against the checksum in its manifest, and builds nothing;
+  SwiftPM doesn't fetch swift-syntax at all. Measured on Linux with Swift
+  6.2.4, from a sample package's clean first `swift package affected-tests`:
+  8 s, of which 5.5 s is the 52.6 MB download; on GitHub's runners the
+  download took 2.5 s to 3.8 s, on macOS and on Linux. Its CI runs the plugin
+  on macOS and on Linux, x86_64 and arm64, after every change.
+
+  ```swift
+  dependencies: [
+      .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "0.1.1"),
+  ],
+  ```
+
+  Its version is the version of the tool it holds.
+- This package builds the tool from source, as below. Use it to run a branch
+  or a local copy of the tool, or to build the tool instead of downloading it.
+
+Both need Swift 6.2 or later, the tools version of their manifests. The
+package that uses them may stay on an older tools version (measured: 5.9,
+with Swift 6.2).
+
+Built from source, the tool depends on
+[swift-syntax](https://github.com/swiftlang/swift-syntax), which SwiftPM
+fetches from GitHub and builds with it, so the plugin's first run takes
+longer. The package's default trait, `SyntaxScanner`, brings it in; turn
+the trait off and the tool is built without swift-syntax and without its
+default scanner, so every run then needs `--scanner token` (see
+[Scanners](#scanners)). SwiftPM still fetches swift-syntax, but doesn't build
+it. Measured on Linux with 4 cores, from a sample package's clean first
+`swift package affected-tests`, which builds the tool for debugging: 63.7 s
+with the trait, 7.9 s without it. Later runs reuse the build.
+
+To build it from source, add this package as a dependency, from a release
+(see [Releases](#releases)), a path or a branch:
 
 ```swift
 dependencies: [
-    .package(path: "../affected-tests"),   // or .package(url: "…", branch: "main")
+    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.2"),
+    // or .package(path: "../affected-tests"), or .package(url: "…", branch: "main")
+],
+```
+
+Or, without swift-syntax, which needs tools version 6.1 or later in the package
+that uses it:
+
+```swift
+dependencies: [
+    .package(path: "../affected-tests", traits: []),
 ],
 ```
 
@@ -59,19 +106,51 @@ swift package affected-tests --explain
 swift package affected-tests --base origin/main --explain
 ```
 
-If the plugin sandbox (macOS) blocks `git`, add `--disable-sandbox`:
-`swift package --disable-sandbox affected-tests …`
+On macOS the plugin runs inside SwiftPM's sandbox, and `git` works there, so
+`--disable-sandbox` is not needed. That was measured on GitHub's macOS runner
+with Swift 6.2, with Homebrew's `git` and with Apple's `/usr/bin/git`.
 
 SwiftPM exits with 1 whenever a plugin fails, whatever status the plugin
 ends with. So `--format regex`'s exit status 3, "no tests are affected", comes
 out of the plugin as 1, like an error (measured with Swift 6.2.4 on Linux).
+Through the plugin, use `--format args` (the default) or `--format json`
+instead: both say on standard output whether to run all tests, some or none,
+and exit 0 in all three cases, so exit 1 means an error and nothing else.
 
 SwiftPM shows everything a plugin writes on its own standard output, and only
 the plugin's diagnostics on standard error. So the plugin reports the tool's
-errors as a diagnostic, on standard error, and standard output holds only the
-result. `--explain`'s explanation, which the tool writes to standard error,
+errors and warnings as diagnostics, on standard error, and standard output
+holds only the result. `--explain`'s explanation, which the tool writes to standard error,
 comes out of the plugin on standard output, after the result: don't capture
 the output of a run with `--explain`.
+
+### From a release
+
+Each release on GitHub carries the tool prebuilt, so that CI can run it
+without building swift-syntax: one universal binary for macOS (arm64 and
+x86_64), and one for Linux on x86_64 and on aarch64, linked statically, so
+that it runs on any distribution; all are stripped. Each archive holds the
+binary and the license; `SHA256SUMS` lists their checksums, and each has a
+build provenance attestation that `gh attestation verify` checks:
+
+```sh
+VERSION=0.1.2
+ARCHIVE=affected-tests-$VERSION-linux-x86_64.tar.gz   # or -linux-aarch64, -macos
+gh release download "$VERSION" --repo snofla/swift-affected-tests \
+  --pattern "$ARCHIVE" --pattern SHA256SUMS
+grep " $ARCHIVE\$" SHA256SUMS | shasum -a 256 -c -
+gh attestation verify "$ARCHIVE" --repo snofla/swift-affected-tests
+tar -xzf "$ARCHIVE" affected-tests
+./affected-tests --version
+```
+
+Without `gh`, the same files are at
+`https://github.com/snofla/swift-affected-tests/releases/download/$VERSION/$ARCHIVE`.
+The binary still runs your own `swift package describe`, so it needs a Swift
+toolchain on the machine; the releases are built and tested with Swift 6.2.
+[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)
+runs these binaries through the plugin; this package's own plugin builds the
+tool from source.
 
 ### As a standalone tool
 
@@ -81,6 +160,11 @@ AT=path/to/affected-tests/.build/release/affected-tests
 
 $AT --package-path . --base origin/main --explain
 ```
+
+Add `--disable-default-traits` to the build for a tool without swift-syntax,
+and pass `--scanner token` on every run. Measured on Linux with 4 cores, a clean
+release build of the tool takes 9.2 s that way and 313.4 s with the trait, and
+the binary is 0.9 MB instead of 38.5 MB.
 
 The standalone tool reads the package with `swift package describe --type json`.
 
@@ -94,27 +178,40 @@ The default output (`--format args`) is one `swift test` argument per line:
 | `--filter` + regex | run the selected tests |
 | `--skip` + `.*` | nothing affected, run no tests |
 
-Read it into an array so the regex is not word-split or glob-expanded:
+Write it to a file first and stop on an error, then read it into an array so
+that the regex is not word-split and `.*` is not glob-expanded:
 
 ```sh
-mapfile -t args < <(swift package affected-tests --base origin/main)   # bash 4+
+swift package affected-tests --base origin/main > affected.txt || exit 1
+mapfile -t args < affected.txt   # bash 4+
 swift test "${args[@]}"
 ```
 
 On macOS's default bash 3.2, or in zsh:
 
 ```sh
-args=(); while IFS= read -r line; do args+=("$line"); done < <(swift package affected-tests --base origin/main)
+swift package affected-tests --base origin/main > affected.txt || exit 1
+args=(); while IFS= read -r line; do args+=("$line"); done < affected.txt
 swift test "${args[@]}"
 ```
+
+Don't read it straight from a process substitution, `< <(swift package
+affected-tests …)`: the shell drops its exit status, so an error reads as empty
+output, which means "run all tests". And don't pass it unquoted: the shell
+expands `--skip .*` into the names of the hidden files in the directory, and
+`swift test` fails. Both measured through the plugin with Swift 6.2.4 on Linux,
+where `--skip .*` ran no tests and exited 0.
 
 Other formats:
 
 - `--format regex`: just the regex; prints nothing and exits **3** when no tests are affected,
   prints nothing and exits 0 when everything must run. Through the plugin, SwiftPM turns the 3
-  into **1**, the status of any error, and prints `error: no affected tests`; run the tool
-  directly where a script needs to tell the two apart.
-- `--format json`: the full selection, with reasons per test target.
+  into **1**, the status of any error, and prints `error: no affected tests`; where a script
+  needs to tell the two apart, use `--format args` or `--format json`, or run the tool directly.
+- `--format json`: the full selection, with reasons per test target. A `runAllReason`, which is left
+  out otherwise, means run all tests; else a `filter` means run those, and `"filter": null`
+  means run none.
+  `swiftTestArguments` holds what `--format args` prints.
 - `--format explain` / `--explain`: a human-readable explanation (`--explain` writes it to stderr).
 
 ### Other inputs
@@ -123,8 +220,43 @@ Other formats:
   your CI provider. Relative paths are resolved against the top level of the git repository that holds
   the package, as `git diff --name-only` and CI providers give them, so a package in a subdirectory of
   its repository works too; outside git, against the package root. A file that can't be read is an
-  error (exit 1); an empty one means nothing changed.
+  error (exit 1); an empty one means nothing changed. Through the plugin, pass a file: SwiftPM gives a
+  command plugin's tool no standard input, so `-` is an error there. When the list names paths and none of them is
+  inside the package, the tool selects nothing, as for any change elsewhere, and warns on stderr,
+  naming the package root and what relative paths were read from:
+
+  ```
+  warning: no path in the --changed-files list (3 read) is inside the package at /repo/tools/affected; relative paths are read from /repo
+  ```
+
+  The output and the exit status stay the same. The files git reports get no such warning: git names
+  them from its own top level, so they can't miss the package by being relative to another directory.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
+
+### Scanners
+
+The tool reads each test file's imports and test declarations with one of two scanners:
+
+- `--scanner syntax` (the default): `SyntaxScanner` parses the file with SwiftParser and reads the
+  syntax tree, so raw strings, regex literals, string interpolation, `#if` blocks and qualified
+  attributes such as `@Testing.Test` are read as the compiler reads them.
+- `--scanner token`: `TokenScanner` blanks comments and strings, then reads tokens and brace depth,
+  with no parser. It is the tool's first scanner, kept for comparison and for those who don't want
+  swift-syntax.
+
+`SyntaxScanner` is built into the tool only with the package's `SyntaxScanner` trait, which is on
+by default. Without the trait, `--scanner syntax`, and a run that names no scanner, fail with an
+error that says so; the tool doesn't fall back to the token scanner.
+
+Both find the same facts for ordinary code, and `ScannersTests` runs each expectation for both. The
+token scanner also blanks regex literals, telling a bare `/…/` from division as Swift's lexer does,
+by whether the `/` is bound to the token before it or the one after; `RegexLiteralTests` checks that
+against swift-syntax's lexer for every Swift keyword. It reads a keyword after `.` as a member name,
+sees qualified attributes such as `@Testing.Test`, and counts `XCTestCase` only as a superclass or
+an extended type. The words and scalars these rules read are listed in
+`Sources/AffectedTestsCore/TokenRules.swift`, where a rule grows when a case turns up. Without a
+parser it remains a set of rules for the common cases, so for code it doesn't foresee, the syntax
+scanner is the one to trust.
 
 ## Known limits of the import heuristic
 
@@ -139,16 +271,21 @@ Other formats:
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
   ignored unless you pass `--run-all-on-unowned`.
 - **SwiftPM only.** Xcode projects / workspaces are not supported in this version.
-- **Swift scanning is syntactic.** Comments and strings are stripped; the scanner looks at tokens and
-  brace depth. Unusual code (e.g. `#if` around a type's opening brace) can confuse it; when no test
-  names are found it falls back to running the whole test target.
+- **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved:
+  `SyntaxScanner` parses it, `TokenScanner` reads its tokens (see [Scanners](#scanners)). When no
+  test names are found, the tool falls back to running the whole test target. The selector reaches
+  the scanner through protocols, one per kind of fact (`ImportScanning`, `TestDeclarationScanning`,
+  composed into `SourceScanning`), and is generic over it; `SyntaxScanner` is in the
+  `AffectedTestsSyntax` library, so a library user who needs only `TokenScanner` doesn't build
+  swift-syntax.
 
 Keep a full test run on `main` (or nightly) as the safety net.
 
 ## Development
 
 ```sh
-swift test             # 71 Swift Testing tests
+swift test             # 121 Swift Testing tests
+swift test --disable-default-traits    # 122: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
@@ -159,14 +296,25 @@ rules in [CONVENTIONS.md](CONVENTIONS.md); agents also follow
 [AGENTS.md](AGENTS.md).
 
 Built and tested with Swift 6.2 on Linux and macOS by GitHub Actions. Run by hand on Linux, as a
-plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Not yet tested:
-the plugin inside SwiftPM's sandbox on macOS, and Xcode-generated test IDs.
+plugin and as a standalone tool, on a sample package mixing Swift Testing and XCTest. Every target
+but the plugin builds in the Swift 6 language mode, with complete concurrency checking. Not yet
+tested: Xcode-generated test IDs.
 
 ## Ideas for the next version
 
-- Per-symbol selection with IndexStoreDB (changed declarations → references → tests).
-- Per-test coverage maps from a nightly run, to narrow within files.
 - Local path-dependency packages and Xcode projects (`xcodebuild -only-testing`).
+
+## Releases
+
+A release is a tag such as `0.1.0`: a semantic version, below 1.0 while the
+interface settles, so that a minor version may break it and a patch never
+does. The version covers the command's options, output formats and exit
+codes, the `--format json` schema, the plugin's verb, and the public Swift API
+of the libraries. `--version` prints it, and [CHANGELOG.md](CHANGELOG.md) says
+what each release changes. Every release after 0.1.0 also holds the binaries
+as one SwiftPM artifact bundle, and its notes end with the `binaryTarget` that
+names it. After each release, swift-affected-tests-plugin takes the bundle in
+a pull request of its own, and is tagged with the same version.
 
 ## License
 

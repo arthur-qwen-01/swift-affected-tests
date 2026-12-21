@@ -1,0 +1,245 @@
+import AffectedTestsCore
+import AffectedTestsSyntax
+import TestSupport
+import Testing
+
+/// What every scanner finds, checked for each of them.
+@Suite struct ScannersTests {
+    @Test(arguments: Scanner.allCases)
+    func findsImportsIncludingAttributesAndAccessModifiers(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Testing
+        @testable import Core
+        @_spi(Internal) @testable import Feature
+        public import Networking
+        import struct Models.User
+        @preconcurrency import Dispatch
+        // import Commented
+        let s = "import InString"
+        """)
+        #expect(facts.imports == ["Testing", "Core", "Feature", "Networking", "Models", "Dispatch"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func findsTopLevelTypesAndFreeTests(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Testing
+        @Suite("Adding") struct AddTests {
+            struct Nested { @Test func inner() {} }
+            @Test func adds() {}
+        }
+        extension AddTests { @Test func more() {} }
+        extension Outer.Inner {}
+        final class LegacyTests: XCTestCase { func testX() {} }
+        @Test("free", arguments: [1, 2]) func freeTest(x: Int) {}
+        func helper() {}
+        @MainActor @Test func onMain() {}
+        """)
+        #expect(facts.topLevelTypes == ["AddTests", "Outer", "LegacyTests"])
+        #expect(facts.freeTestFunctions == ["freeTest", "onMain"])
+        #expect(facts.declaresTests)
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func ignoresBracesInStringsAndComments(scanner: Scanner) {
+        let facts = scanner.scan(#"""
+        /* { nested /* } */ { */
+        let a = "}"
+        let b = #"raw " } "#
+        let c = """
+            { multi } "
+            """
+        let d = "\(foo("}")) {"
+        struct AfterStrings {}
+        """#)
+        #expect(facts.topLevelTypes == ["AfterStrings"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func anImportOfSomethingThatIsNotAModuleNameImportsNothing(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import 42
+        import
+        import Core
+        """)
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aLoneAtSignIsNoAttribute(scanner: Scanner) {
+        let facts = scanner.scan("""
+        @
+        import Core
+        """)
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aLineCommentAtTheEndOfTheFileIsStripped(scanner: Scanner) {
+        let facts = scanner.scan("import Core\n// import Hidden")
+        #expect(facts.imports == ["Core"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func backticksAroundANameAreDropped(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import `Core`
+        struct `Default` {}
+        @Test func `free`() {}
+        """)
+        #expect(facts.imports == ["Core"])
+        #expect(facts.topLevelTypes == ["Default"])
+        #expect(facts.freeTestFunctions == ["free"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func twoTypeKeywordsInARowNameNoType(scanner: Scanner) {
+        let facts = scanner.scan("""
+        class struct Pair {}
+        """)
+        #expect(facts.topLevelTypes == ["Pair"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aTypeKeywordAtTheEndNamesNoType(scanner: Scanner) {
+        let facts = scanner.scan("struct")
+        #expect(facts.topLevelTypes.isEmpty)
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func anEscapedQuoteDoesNotEndAString(scanner: Scanner) {
+        let facts = scanner.scan(#"""
+        let a = "quote \" { brace"
+        struct After {}
+        """#)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aStringLeftOpenEndsWithItsLine(scanner: Scanner) {
+        let facts = scanner.scan("""
+        let a = "open {
+        struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func helperFileIsNotATestFile(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Core
+        extension User { static let fixture = User() }
+        """)
+        #expect(!facts.declaresTests)
+        #expect(facts.topLevelTypes == ["User"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func scanFileAtReadsASwiftFile(scanner: Scanner) throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let path = try directory.write("import Core\n@Test func checks() {}\n", to: "Checks.swift")
+        let expected = SourceFacts(imports: ["Core"], topLevelTypes: [], freeTestFunctions: ["checks"], declaresTests: true)
+        #expect(scanner.scan(fileAt: path) == expected)
+    }
+
+    // MARK: Where the token scanner once differed (row 27)
+
+    @Test(arguments: Scanner.allCases)
+    func aBraceInARegexLiteralHidesNothing(scanner: Scanner) {
+        let facts = scanner.scan("""
+        let pattern = /{/
+        let quote = /"/
+        let extended = #/ { " /#
+        let lines = #/
+          {
+          /#
+        struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["After"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aSlashAfterAnOperandDivides(scanner: Scanner) {
+        let facts = scanner.scan("""
+        let half = total / 2; struct Inside { let third = total / 3 }
+        let quarter = (total) / 4; struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["Inside", "After"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aKeywordAsAMemberNameIsNoType(scanner: Scanner) {
+        let facts = scanner.scan("""
+        let kind = Kind.class
+        let count = 1
+        """)
+        #expect(facts.topLevelTypes.isEmpty)
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aQualifiedTestAttributeMarksATest(scanner: Scanner) {
+        let facts = scanner.scan("""
+        @Testing.Test func qualified() {}
+        @Testing.Suite struct Checks {}
+        """)
+        #expect(facts.freeTestFunctions == ["qualified"])
+        #expect(facts.topLevelTypes == ["Checks"])
+        #expect(facts.declaresTests)
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aSuperclassOrExtensionXCTestCaseDeclaresTests(scanner: Scanner) {
+        let sources = [
+            "final class LegacyTests: XCTestCase {}",
+            "class LegacyTests: XCTest.XCTestCase {}",
+            "class LegacyTests<Value>: Base, XCTestCase where Value: Equatable {}",
+            "extension XCTestCase {}",
+        ]
+        for source in sources {
+            #expect(scanner.scan(source).declaresTests, "\(source)")
+        }
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func anXCTestCaseThatIsNoSuperclassDeclaresNoTests(scanner: Scanner) {
+        let sources = [
+            "let XCTestCase = 1",
+            "func run(_ test: XCTestCase) {}",
+            "extension Helper where Self: XCTestCase {}",
+            "typealias Base = XCTestCase",
+        ]
+        for source in sources {
+            #expect(!scanner.scan(source).declaresTests, "\(source)")
+        }
+    }
+}
+
+
+/// The scanners the expectations are checked for.
+enum Scanner: String, CaseIterable, Sendable {
+    case token
+    case syntax
+
+    /// The facts of `source`, as the scanner finds them.
+    func scan(_ source: String) -> SourceFacts {
+        switch self {
+        case .token:
+            TokenScanner.scan(source)
+        case .syntax:
+            SyntaxScanner.scan(source)
+        }
+    }
+
+    /// The facts of the file at `path`, as the scanner finds them.
+    func scan(fileAt path: String) -> SourceFacts? {
+        switch self {
+        case .token:
+            TokenScanner.scan(fileAt: path)
+        case .syntax:
+            SyntaxScanner.scan(fileAt: path)
+        }
+    }
+}

@@ -9,16 +9,15 @@ import PackagePlugin
 @main
 struct AffectedTestsPlugin: CommandPlugin {
     func performCommand(context: PluginContext, arguments: [String]) async throws {
-        let modelPath = context.pluginWorkDirectory.appending("package-model.json").string
-        let modelURL = URL(fileURLWithPath: modelPath)
+        let modelURL = context.pluginWorkDirectoryURL.appending(path: "package-model.json")
         let model = self.model(of: context.package)
         let json = try JSONSerialization.data(withJSONObject: model, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: modelURL)
 
         let tool = try context.tool(named: "affected-tests")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool.path.string)
-        process.arguments = ["--package-path", context.package.directory.string, "--model", modelURL.path] + arguments
+        process.executableURL = tool.url
+        process.arguments = ["--package-path", context.package.directoryURL.path, "--model", modelURL.path] + arguments
         // The tool's standard error comes back through a pipe; its standard
         // output goes straight through.
         // - SwiftPM shows everything a plugin writes, to either stream, on
@@ -31,18 +30,39 @@ struct AffectedTestsPlugin: CommandPlugin {
         process.waitUntilExit()
         switch process.terminationStatus {
         case 0:
-            // What `--explain` wrote, shown where it was before.
-            FileHandle.standardError.write(Data(errorText.utf8))
+            Self.pass(errors: errorText)
         case 3:
             // `--format regex` found nothing to run.
             // - SwiftPM exits with 1 for any plugin that fails, whatever its
             //   status, so only this error's message tells it from an error.
-            FileHandle.standardError.write(Data(errorText.utf8))
+            Self.pass(errors: errorText)
             throw ExitCode(3)
         case let status:
             Self.report(errors: errorText)
             throw ExitCode(status)
         }
+    }
+
+    /// Passes on what the tool wrote to standard error when it succeeded: each
+    /// `warning: ` line as a warning diagnostic, which reaches SwiftPM's
+    /// standard error, and the rest, what `--explain` wrote, where it was
+    /// before, which is SwiftPM's standard output after the result.
+    /// - A warning written to the plugin's standard error would reach
+    ///   SwiftPM's standard output too, and a script reading the result would
+    ///   take it for part of it. Item 22 of TODOs-Archive.md.
+    static func pass(errors text: String) {
+        let prefix = "warning: "
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let warnings = lines.filter { line in
+            line.hasPrefix(prefix)
+        }
+        let rest = lines.filter { line in
+            !line.hasPrefix(prefix)
+        }
+        for warning in warnings {
+            Diagnostics.warning(String(warning.dropFirst(prefix.count)))
+        }
+        FileHandle.standardError.write(Data(rest.joined(separator: "\n").utf8))
     }
 
     /// Reports what the tool wrote to standard error when it failed as one
@@ -73,7 +93,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         let targets = package.targets.compactMap { target in
             self.model(of: target)
         }
-        return ["root": package.directory.string, "targets": targets]
+        return ["root": package.directoryURL.path, "targets": targets]
     }
 
     /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
@@ -99,13 +119,13 @@ struct AffectedTestsPlugin: CommandPlugin {
             Self.targetName(of: dependency)
         }
         let sources = module.sourceFiles.map { file in
-            file.path.string
+            file.url.path
         }
         return [
             "name": target.name,
             "moduleName": module.moduleName,
             "kind": kind,
-            "directory": target.directory.string,
+            "directory": target.directoryURL.path,
             "sources": sources,
             "dependencies": dependencies,
         ]

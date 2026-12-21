@@ -3,7 +3,7 @@ import Foundation
 /// A new, empty directory under the system's temporary directory, for one
 /// test. Its path has its symlinks resolved, as `Paths.normalize(_:)` resolves
 /// them.
-public struct TemporaryDirectory {
+public struct TemporaryDirectory: Sendable {
     public init() throws {
         let base = FileManager.default.temporaryDirectory
         let url = base.appendingPathComponent("affected-tests-\(UUID().uuidString)")

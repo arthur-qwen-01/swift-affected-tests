@@ -1,5 +1,8 @@
 import AffectedTestsCore
 import Foundation
+#if SyntaxScanner
+import AffectedTestsSyntax
+#endif
 
 /// The `affected-tests` command: reads its arguments, selects the tests a
 /// change affects, writes them to a console, and gives the exit status.
@@ -12,6 +15,9 @@ public enum Command {
             switch try Options.parse(arguments) {
             case .help:
                 console.write(Options.usage)
+                return 0
+            case .version:
+                console.write(Version.current)
                 return 0
             case .run(let options):
                 return try Self.run(options, console: console)
@@ -27,9 +33,10 @@ public enum Command {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let model = try Self.loadModel(options, packagePath: packagePath)
         let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
-        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
-        let selector = Selector(model: model, options: selectorOptions)
-        let selection = selector.select(changedFiles: changed)
+        if let warning = Self.warning(options, changedFiles: changed, model: model) {
+            console.writeError(warning)
+        }
+        let selection = Self.selection(options, model: model, changedFiles: changed)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -51,6 +58,30 @@ public enum Command {
             throw CommandError("cannot read \(modelPath)")
         }
         return try JSONDecoder().decode(PackageModel.self, from: data)
+    }
+
+    /// The tests that `changedFiles` affect, as the scanner `--scanner` names
+    /// finds them. `Options` only names `syntax` when the tool is built with
+    /// the `SyntaxScanner` trait.
+    static func selection(_ options: Options, model: PackageModel, changedFiles: [String]) -> Selection {
+        #if SyntaxScanner
+        guard options.scanner == "token" else {
+            return Self.selection(SyntaxScanner.self, options, model: model, changedFiles: changedFiles)
+        }
+        #endif
+        return Self.selection(TokenScanner.self, options, model: model, changedFiles: changedFiles)
+    }
+
+    /// The tests that `changedFiles` affect, as `scanner` finds them.
+    static func selection<Scanner: SourceScanning>(
+        _ scanner: Scanner.Type,
+        _ options: Options,
+        model: PackageModel,
+        changedFiles: [String]
+    ) -> Selection {
+        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
+        let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
+        return selector.select(changedFiles: changedFiles)
     }
 
     /// The changed files: from `--changed-files` when given, otherwise from
@@ -78,6 +109,19 @@ public enum Command {
         }
     }
 
+    /// A warning when a `--changed-files` list names paths and none of them
+    /// is inside the package: they may be relative to another directory, or
+    /// come from another checkout. The files git reports get none, since git
+    /// names them from its own top level, and a change outside the package
+    /// is an ordinary reason for selecting nothing.
+    static func warning(_ options: Options, changedFiles: [String], model: PackageModel) -> String? {
+        guard options.changedFilesPath != nil, !changedFiles.isEmpty, !changedFiles.contains(where: model.contains) else {
+            return nil
+        }
+        let base = Self.base(ofChangedFiles: model)
+        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(model.root); relative paths are read from \(base)"
+    }
+
     /// What relative paths in `--changed-files` are relative to: the top
     /// level of the git working tree that holds the package, since git and CI
     /// providers name changed files from there, or the package root when the
@@ -87,17 +131,28 @@ public enum Command {
     }
 
     /// The list `--changed-files` names: standard input for `-`, else the file.
-    /// A file that can't be read is an error, not an empty list, which would
+    /// An input that can't be read is an error, not an empty list, which would
     /// select no tests.
     static func contents(ofChangedFiles path: String, console: Console) throws -> Data {
         guard path != "-" else {
-            return console.readInput()
+            do {
+                return try console.readInput()
+            } catch {
+                throw CommandError(Self.unreadableInput)
+            }
         }
         guard let data = FileManager.default.contents(atPath: path) else {
             throw CommandError("cannot read \(path)")
         }
         return data
     }
+
+    /// The error for a standard input that can't be read, which is how the
+    /// tool finds it when SwiftPM's command plugin runs it.
+    static let unreadableInput = """
+        cannot read standard input for --changed-files -; through the plugin, \
+        which gives the tool none, pass the list in a file
+        """
 
     /// The lines to print for `format`.
     static func output(of selection: Selection, format: String) throws -> [String] {

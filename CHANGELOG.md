@@ -1,0 +1,64 @@
+# Changelog
+
+What each release of affected-tests changes, newest first. A release is a tag
+on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
+*Releases and versions*, says what a version covers and how a release is made.
+
+## 0.1.2
+
+The plugin with the tool prebuilt, and releases that reach it by themselves.
+The command, its output, the plugin's source and the libraries' API are
+unchanged.
+
+- The plugin comes prebuilt in a package of its own,
+  [swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin),
+  whose `binaryTarget` names the release's artifact bundle: its first run
+  downloads the tool, in about 9 s on Linux, instead of building it and
+  swift-syntax, in about 64 s. This package's plugin still builds the tool
+  from source; the README says which to choose (row 30).
+- After each release, swift-affected-tests-plugin's Update workflow opens the
+  pull request that takes it, with the bundle's checksum from `SHA256SUMS`,
+  its build provenance verified and the plugin's source from the release's
+  tag, and its Tag workflow tags the merge. This release is the first that
+  goes that way (row 47, which closes once it has).
+- `VersionTests` checks that the README's examples name the version (row 47).
+
+## 0.1.1
+
+Smaller binaries, and the binaries as a SwiftPM artifact bundle. The command,
+its output, the plugin and the libraries' API are unchanged.
+
+- The release's binaries are stripped of their symbols and debug information:
+  Linux's from about 187 MB to 66 MB (x86_64) and 63 MB (aarch64), macOS's
+  universal binary from 32.8 MB to 11.9 MB, signed again ad hoc. Each Linux
+  binary is run on its own architecture before the release is published
+  (row 45).
+- The release also holds the three binaries as one SwiftPM artifact bundle,
+  `affected-tests-0.1.1.artifactbundle.zip`, which a command plugin's
+  `binaryTarget` can download in place of building the tool; its notes end with
+  that `binaryTarget`. A plugin runs the bundle's binary on macOS and on Linux,
+  on both architectures, before the release is published, and again from the
+  published release by its URL and checksum (row 30, which stays open until
+  the plugin uses it).
+
+## 0.1.0
+
+The first release: the `affected-tests` command, its SwiftPM command plugin,
+and the libraries `AffectedTestsCore`, `AffectedTestsSyntax` and
+`AffectedTestsCLI`, in Swift 6.2. Prebuilt binaries for macOS (arm64 and
+x86_64) and Linux (x86_64 and aarch64, linked statically) are attached to the
+release on GitHub.
+
+- Selects the tests a change affects, from the modules the changed files
+  belong to and the test files that import them, and prints arguments for
+  `swift test`, a filter regex, JSON, or an explanation.
+- Reads each test file with `SyntaxScanner`, built on SwiftSyntax and
+  SwiftParser, or with `--scanner token` with `TokenScanner`, which needs no
+  parser; the package trait `SyntaxScanner`, on by default, builds the first
+  (rows 23, 25, 26 and 27).
+- Takes the changed files from git, or from a list with `--changed-files`,
+  whose relative paths are read from the repository's top level, and warns
+  when none lies inside the package (rows 4, 5, 9, 22 and 29).
+- Through the plugin, reports errors on standard error and lets a caller tell
+  "no tests affected" from "all tests" (rows 7, 8, 19 and 20).
+- Prints its version with `--version` (row 28).

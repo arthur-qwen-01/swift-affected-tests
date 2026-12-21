@@ -65,6 +65,10 @@ finds what breaks a rule, where one can; run it from the repository root.
 - [Loops](#loops)
   - [A value-building loop is `map`, `flatMap` or `reduce(into:)`](#a-value-building-loop-is-map-flatmap-or-reduceinto)
   - [A loop's body stays shallow](#a-loops-body-stays-shallow)
+- [Concurrency](#concurrency)
+  - [Every target is checked completely, with Approachable Concurrency](#every-target-is-checked-completely-with-approachable-concurrency)
+  - [A public type that holds values states `Sendable`](#a-public-type-that-holds-values-states-sendable)
+  - [Concurrency is structured, and safety is never asserted](#concurrency-is-structured-and-safety-is-never-asserted)
 - [Tests](#tests)
   - [Every public initializer, method and computed property has a test that calls it](#every-public-initializer-method-and-computed-property-has-a-test-that-calls-it)
 - [Left out](#left-out)
@@ -81,12 +85,14 @@ expression, as `{ $0.target < $1.target }`, may stay on its line.
 tool, and whitespace nobody can see makes changes nobody meant.
 
 ```swift
-// Example: `Paths.normalize(_:)`
-while result.count > 1, result.hasSuffix("/") {
-    result.removeLast()
+// Example: `Selector.reverseClosure(of:)`
+while let next = queue.popLast() {
+    for dependent in dependents[next] ?? [] {
+        // …
+    }
 }
 
-// Counter-example: the same loop, before
+// Counter-example: `Paths.normalize(_:)`, before
 while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
 ```
 
@@ -112,7 +118,7 @@ public struct SelectorOptions {
 
 
 /// Selects test files by correlating imports with changed modules.
-public struct Selector {
+public struct Selector<Scanner: SourceScanning>: Sendable {
     // …
 }
 ```
@@ -141,11 +147,12 @@ the diff shows what changed, and every item starts at the same column whatever
 the name before the parenthesis.
 
 ```swift
-// Example: `Selector.init`
+// Example: `Selector.init(model:options:scanner:readFile:)`
 public init(
     model: PackageModel,
     options: SelectorOptions = .init(),
-    readFile: ((String) -> SourceFacts?)? = nil
+    scanner: Scanner.Type,
+    readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
 
 // Counter-example: a target in `SelectorTests`, before
@@ -230,7 +237,7 @@ way.
 
 ```swift
 // Example: `Selector.swift`
-public struct Selector {
+public struct Selector<Scanner: SourceScanning>: Sendable {
     public init(
         // …
     ) {
@@ -412,7 +419,7 @@ Every stored property of every type is a `let`. A value that changes is a new
 value: a method returns a copy with the change, as
 `TestTargetSelection.runningAll(because:)` does, and a value built in steps is
 built in local variables and made in one go at the end, as
-`SourceScanner.facts(inCode:)` makes its `SourceFacts`. A function's local
+`TokenScanner.testDeclarations(inTokens:)` makes its `TestDeclarations`. A function's local
 variables may be `var`, and a computed property is declared with `var`, as
 Swift requires.
 
@@ -507,11 +514,11 @@ instance member from a static one, without looking up where the name is
 declared. A parameter that shadows a property can't be mistaken for it.
 
 ```swift
-// Example: `SelectorTests.select(_:options:)` and `SourceScanner.scan(_:)`
-let selector = Selector(model: Self.model, options: options) { path in
-    Self.files[path].map(SourceScanner.scan)
-}
+// Example: `TokenScanner.parse(_:)`
 let code = Self.stripCommentsAndStrings(source)
+let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+    Self.tokenize(String(line))
+}
 
 // Counter-example: `Selector.owningTarget(of:)`, before
 if let t = model.targets.first(where: { $0.sources.contains(file) }) { return t }
@@ -532,14 +539,15 @@ one, is never a parameter's default value.
 reaches, which makes it untestable coverage; it is also part of the ABI.
 
 ```swift
-// Example: `Selector.init`
+// Example: `Selector.init(model:options:scanner:readFile:)`
 public init(
     model: PackageModel,
     options: SelectorOptions = .init(),
-    readFile: ((String) -> SourceFacts?)? = nil
+    scanner: Scanner.Type,
+    readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
     // …
-    self.readFile = readFile ?? SourceScanner.scan(fileAt:)
+    self.readFile = readFile ?? Scanner.scan(fileAt:)
 }
 
 // Counter-example: the same initializer, before
@@ -685,12 +693,12 @@ values go where. A condition inside a case's body hides part of that decision
 below the case it belongs to.
 
 ```swift
-// Example: `SourceScanner.facts(inCode:)`
+// Example: `TokenScanner.testDeclarations(inTokens:)`
 case "@" where next == "Test" && depth == 0:
-    facts.declaresTests = true
+    declaresTests = true
     pendingTestAttribute = true
 case "@" where next == "Test" || next == "Suite":
-    facts.declaresTests = true
+    declaresTests = true
 
 // Counter-example: the same cases, before
 case "@":
@@ -769,7 +777,7 @@ case "--base": o.base = value(arg)
 **Check:**
 `grep -rnE '^[[:space:]]*(case|default)[^:]*:[[:space:]]*[^[:space:]/]' Sources Plugins Tests`
 finds only the enum cases with associated values in
-`SourceScanner.stripCommentsAndStrings(_:)`.
+`TokenScanner.stripCommentsAndStrings(_:)`.
 
 ### A case's comment follows its pattern
 
@@ -824,7 +832,7 @@ beside a spaced operator suggests the wrong grouping: `i..<i + count` reads as
 `(i..<i) + count`.
 
 ```swift
-// Example: `skip(_:)` in `SourceScanner.stripCommentsAndStrings(_:)`
+// Example: `skip(_:)` in `TokenScanner.stripCommentsAndStrings(_:)`
 let blanks = s[i..<end].map(blanked)
 
 // Counter-example
@@ -918,16 +926,15 @@ process with no message the caller can act on, where a thrown error reaches the
 caller, and from `main.swift` the user, with what went wrong.
 
 ```swift
-// Example: `Selection.json()`
-let decoded = try JSONSerialization.jsonObject(with: encoded)
-guard let fields = decoded as? [String: Any] else {
-    throw SelectionEncodingError()
-}
+// Example: `Selection.json()`, which encodes its JSON directly and has
+// nothing to cast
+let data = try encoder.encode(JSONDocument(selection: self))
+return String(decoding: data, as: UTF8.self)
 
 // Counter-example: the same method, before
 var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
 
-// Example: `SourceScanner.stripCommentsAndStrings(_:)`
+// Example: `TokenScanner.stripCommentsAndStrings(_:)`
 while i < s.count, let context = stack.last {
 
 // Counter-example: the same loop, before
@@ -972,9 +979,9 @@ inside it costs the reader on every pass. A condition a case needs goes in its
 pattern, and a step goes in a named function.
 
 ```swift
-// Example: `SourceScanner.stripCommentsAndStrings(_:)`
-while i < s.count {
-    switch stack.last! {
+// Example: `TokenScanner.stripCommentsAndStrings(_:)`
+while i < s.count, let context = stack.last {
+    switch context {
     case .code(let parens):
         stepInCode(interpolationParens: parens)
     case .string(let hashes, let multiline):
@@ -985,6 +992,113 @@ while i < s.count {
 
 The counter-example is the same loop before: one `switch` whose cases held
 `if`s, `while`s and a `repeat` up to four levels deep.
+
+## Concurrency
+
+### Every target is checked completely, with Approachable Concurrency
+
+Every target but the plugin builds in the Swift 6 language mode, which the
+tools version 6.2 turns on, with complete concurrency checking, and with the
+two upcoming features of Approachable Concurrency that the language mode leaves
+off:
+
+- `NonisolatedNonsendingByDefault` (SE-0461): a `nonisolated` async function
+  runs on its caller's actor instead of leaving it, so calling one doesn't
+  send its arguments to another domain.
+- `InferIsolatedConformances` (SE-0470): a conformance of an isolated type is
+  isolated with it.
+
+`Package.swift` turns them on in one loop over the targets, so a new target has
+them too. The plugin is left out: SwiftPM builds it with settings of its own.
+Nothing is isolated to the main actor by default (`defaultIsolation`): this is
+a library and a command-line tool, with no UI whose state lives there.
+
+**Why:** in the Maintainer's words, for items 2 and 12: "we need to enable
+strict concurrency on our packages, and if possible, use Approachable
+Structured Concurrency." The compiler then finds a data race before it
+happens, and async code behaves as it reads: it stays where its caller is
+unless it says otherwise.
+
+```swift
+// Example: `Package.swift`
+for target in package.targets where target.type != .plugin {
+    target.swiftSettings = [
+        .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+        .enableUpcomingFeature("InferIsolatedConformances"),
+    ]
+}
+
+// Counter-example: a setting on one target only, which the next one misses
+.target(
+    name: "AffectedTestsCore",
+    swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
+),
+```
+
+**Check:** `head -1 Package.swift` says `swift-tools-version:6.2` or later, and
+`grep -n swiftSettings Package.swift` finds the loop only.
+
+### A public type that holds values states `Sendable`
+
+Every public struct, and every public enum with cases, states its `Sendable`
+conformance, and a public closure it holds is `@Sendable`. An `Error` is
+`Sendable` already, and an enum without cases, such as `Git`, is a namespace
+that holds nothing.
+
+**Why:** Swift infers `Sendable` for an internal struct, but never for a public
+one: a caller in another module can't share the type between tasks unless it
+says so. Stating it also makes the compiler check that every value it holds is
+`Sendable`, so a property that isn't fails where it is added, not in a caller.
+
+```swift
+// Example: `Selector`
+public struct Selector<Scanner: SourceScanning>: Sendable {
+    // …
+    public let readFile: @Sendable (String) -> SourceFacts?
+}
+
+// Counter-example: the same type, before
+public struct Selector {
+    // …
+    public let readFile: (String) -> SourceFacts?
+}
+```
+
+**Check:**
+`grep -rnE '^\s*public (struct|enum) ' Sources Tests/TestSupport | grep -vE 'Sendable|Error'`
+lists the enums without cases, and nothing else.
+
+### Concurrency is structured, and safety is never asserted
+
+Work that runs at the same time is structured: `async`/`await`, `async let`
+and task groups, whose child tasks end before their scope does. No unstructured
+`Task { }` or `Task.detached`, and no `DispatchQueue`. Nothing tells the
+compiler that code is safe where it can't see it: no `@unchecked Sendable`, no
+`nonisolated(unsafe)` and no `@preconcurrency import`. Where one can't be
+avoided, it is an exception, with a `//` comment at that place saying why, and
+the Maintainer agrees to it first. Today there are none, and nothing runs at
+the same time.
+
+**Why:** a structured task can't outlive the code that started it, so its
+errors and its cancellation reach that code, and a test that awaits it has
+waited for all of it. An assertion of safety turns off the check that the
+language mode turns on, for every caller, and is wrong silently when the code
+under it changes.
+
+```swift
+// Example: a sketch, two independent steps at the same time
+async let changed = changedFiles(since: base)
+async let model = packageModel()
+let selection = try await selector(for: model).select(changedFiles: changed)
+
+// Counter-example: the same steps, unstructured
+var changed: [String] = []
+Task.detached { changed = try await changedFiles(since: base) }
+```
+
+**Check:**
+`grep -rnE 'Task(\.detached)? *\{|DispatchQueue|@unchecked|nonisolated\(unsafe\)|^[^/"]*@preconcurrency' Sources Plugins Tests`
+finds nothing outside a test's source fixture.
 
 ## Tests
 

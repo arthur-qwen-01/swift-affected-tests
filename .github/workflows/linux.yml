@@ -14,6 +14,10 @@
 # Scripts/ci-documentation.md. The job then still reports, so the check main's
 # ruleset requires passes. Item 21 of TODOs-Archive.md.
 #
+# The package's default trait, SyntaxScanner, builds the tool with swift-syntax;
+# the build and the coverage run again without it, so that the floor holds in
+# both configurations. Item 26 of TODOs-Archive.md.
+#
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
 # only job whose token may write.
@@ -76,6 +80,12 @@ jobs:
       - name: Test and measure coverage
         if: steps.changes.outputs.code == 'true'
         run: Scripts/coverage.sh --badge coverage-badge.json | tee coverage.txt
+      - name: Build without the default traits, warnings as errors
+        if: steps.changes.outputs.code == 'true'
+        run: swift build --disable-default-traits -Xswiftc -warnings-as-errors
+      - name: Test and measure coverage without the default traits
+        if: steps.changes.outputs.code == 'true'
+        run: Scripts/coverage.sh --disable-default-traits | tee coverage-without-traits.txt
       - name: Pass the badge on
         id: badge
         if: always()
@@ -90,7 +100,9 @@ jobs:
         if: always()
         env:
           CODE: ${{ steps.changes.outputs.code }}
-        run: Scripts/ci-summary.sh Linux coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          Scripts/ci-summary.sh Linux coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
+          Scripts/ci-summary.sh "Linux, without the default traits" coverage-without-traits.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
 
   badge:
     name: Coverage badge

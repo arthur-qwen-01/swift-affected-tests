@@ -67,6 +67,15 @@ import Testing
         #expect(model.target(named: "Missing") == nil)
     }
 
+    @Test func containsTellsAPathInsideTheRootFromOneOutside() {
+        let model = PackageModel(root: "/repo/tools/affected", targets: [])
+        #expect(model.contains("/repo/tools/affected"))
+        #expect(model.contains("/repo/tools/affected/Sources/Core/Core.swift"))
+        #expect(model.contains("/repo/tools/affected/../affected/README.md"))
+        #expect(!model.contains("/repo/tools/affected-other/README.md"))
+        #expect(!model.contains("/repo/Sources/Core/Core.swift"))
+    }
+
     @Test func describeReadsAPackageWithSwiftPM() throws {
         let directory = try TemporaryDirectory()
         defer {
@@ -79,6 +88,16 @@ import Testing
         #expect(model.root == directory.path)
         #expect(tiny.kind == .library)
         #expect(tiny.sources == [source])
+    }
+
+    @Test(arguments: [
+        ("warning: old toolchain\n{\"name\": \"A\"}\n", "{\"name\": \"A\"}\n"),
+        ("{}", "{}"),
+        ("no JSON here", "no JSON here"),
+    ])
+    func jsonInDescribeOutputStartsAtTheFirstBrace(output: String, expected: String) {
+        let json = PackageModel.json(inDescribeOutput: output)
+        #expect(String(decoding: json, as: UTF8.self) == expected)
     }
 
     @Test func describeThrowsOutsideAPackage() throws {

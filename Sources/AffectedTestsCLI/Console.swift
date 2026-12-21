@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the command writes its output and errors, and reads its input: the
 /// process's own streams by default; tests pass handles of their own.
-public struct Console {
+public struct Console: Sendable {
     /// - Parameters:
     ///   - output: standard output when nil.
     ///   - error: standard error when nil.
@@ -25,9 +25,12 @@ public struct Console {
         self.error.write(Data(text.utf8))
     }
 
-    /// Everything left in the input.
-    public func readInput() -> Data {
-        self.input.readDataToEndOfFile()
+    /// Everything left in the input, which is empty at its end. Throws when
+    /// the input can't be read, as when it is closed: a SwiftPM command
+    /// plugin gives the tool it runs no open standard input. Item 29 of
+    /// TODOs-Archive.md.
+    public func readInput() throws -> Data {
+        try self.input.readToEnd() ?? Data()
     }
 
     public let output: FileHandle
