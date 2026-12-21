@@ -75,7 +75,7 @@ struct Options: Equatable {
             runAllOnUnowned: flags.contains("--run-all-on-unowned"),
             format: values["--format"] ?? "args",
             explain: flags.contains("--explain"),
-            scanner: values["--scanner"] ?? "syntax"
+            scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax")
         )
         return .run(options)
     }
@@ -96,6 +96,20 @@ struct Options: Equatable {
         return value
     }
 
+    /// The scanner to use, when the tool is built with it: `syntax` needs
+    /// the `SyntaxScanner` trait, which is on by default. Without it, the
+    /// default fails as `--scanner syntax` does, and doesn't fall back to
+    /// `token`. Item 26 of TODOs-Archive.md.
+    static func builtInScanner(_ scanner: String) throws -> String {
+        guard Self.builtInScanners.contains(scanner) else {
+            throw CommandError("""
+                the \(scanner) scanner is not built in: build the tool with the SyntaxScanner trait, \
+                which is on by default, or pass --scanner token
+                """)
+        }
+        return scanner
+    }
+
     let base: String?
     let includeUncommitted: Bool
     let changedFilesPath: String?
@@ -105,6 +119,13 @@ struct Options: Equatable {
     let format: String
     let explain: Bool
     let scanner: String
+
+    /// The scanners the tool is built with.
+    #if SyntaxScanner
+    static let builtInScanners = ["syntax", "token"]
+    #else
+    static let builtInScanners = ["token"]
+    #endif
 
     /// The text `--help` prints.
     static let usage = """
@@ -129,7 +150,8 @@ struct Options: Equatable {
       --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.
       --scanner syntax          (default) Read each Swift file's imports and tests from its syntax
                                 tree, as SwiftParser parses it.
-      --scanner token           Read them from its tokens, with no parser.
+      --scanner token           Read them from its tokens, with no parser. Needed when the tool
+                                is built without its SyntaxScanner trait.
 
     OUTPUT
       --format args             (default) One `swift test` argument per line: nothing = run all,

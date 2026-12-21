@@ -29,7 +29,7 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
-    @Test(arguments: [[], ["--scanner", "syntax"], ["--scanner", "token"]])
+    @Test(arguments: BuiltIn.scannerChoices)
     func eachScannerFindsTheImporters(arguments: [String]) throws {
         let package = try Self.package()
         defer {
@@ -39,6 +39,19 @@ import Testing
         #expect(run.status == 0)
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
+
+    #if !SyntaxScanner
+    @Test func withoutTheTraitTheSyntaxScannerIsAnError() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "Sources/Core/Core.swift", ["--scanner", "syntax"])
+        #expect(run.status == 1)
+        #expect(run.output.isEmpty)
+        #expect(run.errors.first?.hasPrefix("error: the syntax scanner is not built in") == true)
+    }
+    #endif
 
     @Test func aManifestChangeRunsEverything() throws {
         let package = try Self.package()
@@ -264,8 +277,9 @@ import Testing
         return try Self.run(["--model", model, "--changed-files", changes] + arguments)
     }
 
-    /// Runs the command with `arguments`, and `input` as its standard input,
-    /// on files in a directory of its own.
+    /// Runs the command with `arguments`, after those that choose the scanner
+    /// the tool is built with, and `input` as its standard input, on files in
+    /// a directory of its own.
     static func run(_ arguments: [String], input: String = "") throws -> Run {
         let directory = try TemporaryDirectory()
         defer {
@@ -273,7 +287,7 @@ import Testing
         }
         let streams = try Streams(in: directory, input: input)
         let console = Console(output: streams.output, error: streams.error, input: streams.input)
-        let status = Command.run(arguments, console: console)
+        let status = Command.run(BuiltIn.scannerArguments + arguments, console: console)
         return Run(status: status, output: try streams.written(), errors: try streams.errors())
     }
 

@@ -120,6 +120,13 @@ swift build
 swift test
 ```
 
+The package's default trait, `SyntaxScanner`, builds the tool with
+swift-syntax. Without it, `swift build --disable-default-traits` and
+`swift test --disable-default-traits`, the tool has only the token scanner;
+both configurations must build and pass, and code or a test that holds in only
+one of them is inside `#if SyntaxScanner`. `Tests/AffectedTestsCLITests/BuiltIn.swift`
+says what a test passes to choose a scanner the tool is built with (row 26).
+
 Where Swift isn't installed, as in a cloud session, run both in the
 `swift:6.2` Docker image. Mount the worktree at its own path
 (`-v "$PWD:$PWD" -w "$PWD"`), and in a worktree also git's own directory,
@@ -166,11 +173,13 @@ runs yet, which is where a new test starts. `--help` says the rest.
 - **Continuous integration** runs the same checks on GitHub.
   `.github/workflows/linux.yml` runs on every push, as `Linux (push)`, and on
   every pull request, as `Linux`, in the `swift:6.2` image:
-  `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh` and
+  `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh`, both
+  again with `--disable-default-traits`, and
   `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
   as `origin/main`). `.github/workflows/macos.yml` runs on pull requests only,
   with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
-  picks: the build and `Scripts/coverage.sh`. A pull request is ready when
+  picks: the build and `Scripts/coverage.sh`, and the tool's build without
+  the default traits. A pull request is ready when
   `Linux` and `macOS` are green, which main's ruleset can require; each run's
   summary shows its coverage table.
 - **A change that touches only documentation is not built or tested** in CI.
@@ -187,8 +196,9 @@ runs yet, which is where a new test starts. `--help` says the rest.
   token may write. Nobody works on that branch, and it reaches no pull request.
 - **After a merge, run the checks on main:** `swift build` with no errors or
   warnings, `swift test` with every test passing, `Scripts/coverage.sh`
-  (`--docker` in a Claude session), and `python3 Docs/check-rows.py`; both
-  scripts must exit 0.
+  (`--docker` in a Claude session), each also with
+  `--disable-default-traits`, and `python3 Docs/check-rows.py`; the scripts
+  must exit 0.
 
 ## Tests
 

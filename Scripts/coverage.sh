@@ -6,6 +6,7 @@
 #
 #   Scripts/coverage.sh [--docker] [--min PERCENT] [--uncovered] [--verbose]
 #                       [--exclusions-only] [--lcov] [--badge FILE]
+#                       [--disable-default-traits]
 #                                           (the floor is 90% by default)
 
 set -uo pipefail
@@ -21,6 +22,8 @@ MIN="90"
 EXTRA=()
 DOCKER=""
 LCOV=""
+# Passed to every swift command: the package's traits (item 26).
+TRAITS=()
 ARGUMENTS=("$@")
 
 usage() {
@@ -61,6 +64,10 @@ Options:
     --exclusions-only   print the exclusions and skip the table
     --lcov              write LCOV to standard output, for a coverage service,
                         and everything else to standard error; see LCOV below
+    --disable-default-traits
+                        build without the package's default traits, as
+                        `swift build --disable-default-traits` does: the tool
+                        without its SyntaxScanner
     -h, --help          this text
 
 Exit status:
@@ -89,6 +96,7 @@ Examples:
     Scripts/coverage.sh --min 95            # a stricter floor
     Scripts/coverage.sh --exclusions-only   # review the exclusions alone
     Scripts/coverage.sh --lcov > coverage.info   # LCOV for a coverage service
+    Scripts/coverage.sh --disable-default-traits # the tool without SyntaxScanner
 USAGE
 }
 
@@ -99,6 +107,7 @@ while [ $# -gt 0 ]; do
         --uncovered|--verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
         --badge) EXTRA+=("$1" "${2:?--badge needs a file}"); shift 2 ;;
         --lcov) LCOV=1; shift ;;
+        --disable-default-traits) TRAITS=("$1"); shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; echo >&2; usage >&2; exit 2 ;;
     esac
@@ -161,7 +170,7 @@ LOG="$SCRATCH/test.log"
 mkdir -p "$SCRATCH"
 
 echo "Running every test with coverage instrumentation on ${LABEL}…"
-swift test --scratch-path "$SCRATCH" --enable-code-coverage > "$LOG" 2>&1 || {
+swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --enable-code-coverage > "$LOG" 2>&1 || {
     # The log stays behind on the machine, which in CI is gone with the run:
     # show the lines that say what failed, and how the run ended.
     {
@@ -176,7 +185,7 @@ swift test --scratch-path "$SCRATCH" --enable-code-coverage > "$LOG" 2>&1 || {
 
 # SwiftPM merges the run's profiles and exports them as llvm-cov JSON, beside
 # the merged profile.
-JSON="$(swift test --scratch-path "$SCRATCH" --show-codecov-path)"
+JSON="$(swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --show-codecov-path)"
 PROFILE="$(dirname "$JSON")/default.profdata"
 for input in "$JSON" "$PROFILE"; do
     [ -e "$input" ] || { echo "error: missing coverage input: $input" >&2; exit 1; }
@@ -195,6 +204,7 @@ for directory in Sources/*/ Plugins/*/; do
 done
 
 echo
+[ ${#TRAITS[@]} -eq 0 ] || LABEL="$LABEL, without the default traits"
 python3 "$REPORT" "$EXCLUSIONS" --label "affected-tests, $LABEL" --root "$PWD" \
     --ignore '/Tests/|/\.build/' --min "$MIN" "${SOURCES[@]}" "${MODULES[@]}" \
     ${EXTRA[@]+"${EXTRA[@]}"} < "$JSON"
@@ -205,7 +215,7 @@ echo
 # here. index() compares the path as text, where sed would read it as a
 # pattern. The test bundle is a directory on macOS and a file on Linux.
 if [ -n "$LCOV" ]; then
-    BUNDLE="$(ls -d "$(swift build --scratch-path "$SCRATCH" --show-bin-path)"/*PackageTests.xctest)"
+    BUNDLE="$(ls -d "$(swift build --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --show-bin-path)"/*PackageTests.xctest)"
     BINARY="$BUNDLE"
     if [ -d "$BUNDLE" ]; then
         BINARY="$BUNDLE/Contents/MacOS/$(basename "$BUNDLE" .xctest)"

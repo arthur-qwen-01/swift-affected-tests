@@ -1,6 +1,8 @@
 import AffectedTestsCore
-import AffectedTestsSyntax
 import Foundation
+#if SyntaxScanner
+import AffectedTestsSyntax
+#endif
 
 /// The `affected-tests` command: reads its arguments, selects the tests a
 /// change affects, writes them to a console, and gives the exit status.
@@ -56,17 +58,27 @@ public enum Command {
     }
 
     /// The tests that `changedFiles` affect, as the scanner `--scanner` names
-    /// finds them.
+    /// finds them. `Options` only names `syntax` when the tool is built with
+    /// the `SyntaxScanner` trait.
     static func selection(_ options: Options, model: PackageModel, changedFiles: [String]) -> Selection {
-        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
-        switch options.scanner {
-        case "token":
-            let selector = Selector(model: model, options: selectorOptions, scanner: TokenScanner.self)
-            return selector.select(changedFiles: changedFiles)
-        default:
-            let selector = Selector(model: model, options: selectorOptions, scanner: SyntaxScanner.self)
-            return selector.select(changedFiles: changedFiles)
+        #if SyntaxScanner
+        guard options.scanner == "token" else {
+            return Self.selection(SyntaxScanner.self, options, model: model, changedFiles: changedFiles)
         }
+        #endif
+        return Self.selection(TokenScanner.self, options, model: model, changedFiles: changedFiles)
+    }
+
+    /// The tests that `changedFiles` affect, as `scanner` finds them.
+    static func selection<Scanner: SourceScanning>(
+        _ scanner: Scanner.Type,
+        _ options: Options,
+        model: PackageModel,
+        changedFiles: [String]
+    ) -> Selection {
+        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
+        let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
+        return selector.select(changedFiles: changedFiles)
     }
 
     /// The changed files: from `--changed-files` when given, otherwise from
