@@ -4,6 +4,24 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.1.1
+
+Smaller binaries, and the binaries as a SwiftPM artifact bundle. The command,
+its output, the plugin and the libraries' API are unchanged.
+
+- The release's binaries are stripped of their symbols and debug information:
+  Linux's from about 187 MB to 66 MB (x86_64) and 63 MB (aarch64), macOS's
+  universal binary from 32.8 MB to 11.9 MB, signed again ad hoc. Each Linux
+  binary is run on its own architecture before the release is published
+  (row 45).
+- The release also holds the three binaries as one SwiftPM artifact bundle,
+  `affected-tests-0.1.1.artifactbundle.zip`, which a command plugin's
+  `binaryTarget` can download in place of building the tool; its notes end with
+  that `binaryTarget`. A plugin runs the bundle's binary on macOS and on Linux,
+  on both architectures, before the release is published, and again from the
+  published release by its URL and checksum (row 30, which stays open until
+  the plugin uses it).
+
 ## 0.1.0
 
 The first release: the `affected-tests` command, its SwiftPM command plugin,
