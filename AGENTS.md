@@ -263,6 +263,15 @@ Decided by the Maintainer on 2026-12-21, in row 28.
 
 - Tag every commit as WORKFLOW.md says: `FEAT-<5-digit number>:` for work on
   a row, `TECHNICAL:` for housekeeping no row covers.
+- **In a Claude session, first run `git config core.checkStat default`** in
+  the repository's own directory; its worktrees share the setting. The
+  session's global git configuration sets `core.checkstat=minimal`, so git
+  takes a file as unchanged when its size and its modification time in whole
+  seconds match the index. An edit that keeps the size, such as `0.1.1` to
+  `0.1.2`, made in the same second as a checkout, is then missing from
+  `git status`, and from a commit (measured in #42, whose release commit held
+  only the changelog until `VersionTests` failed in CI). Check
+  `git show --stat` after each commit all the same.
 - **Commit identity.** Commits take the identity of the session's own git
   configuration; nothing in the repository sets one. A Claude session ends
   each message with its `Co-Authored-By:` trailer and leaves out the
