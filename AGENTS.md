@@ -228,9 +228,11 @@ Decided by the Maintainer on 2026-12-21, in row 28.
 - **A release is made in a pull request** that sets `Version.current`
   (`Sources/AffectedTestsCLI/Version.swift`), which `--version` prints, and
   adds the release's section at the top of `CHANGELOG.md`, naming the rows it
-  closes; `VersionTests` checks that the two agree. Once it is merged, the
-  Maintainer tags the merge commit with the version. Only the Maintainer tags,
-  which a ruleset on tags can enforce.
+  closes, and sets the README's `VERSION=` and its `from:` for this package;
+  `VersionTests` checks that they all agree, and that the README names no
+  release of swift-affected-tests-plugin later than this one. Once it is
+  merged, the Maintainer tags the merge commit with the version. Only the
+  Maintainer tags, which a ruleset on tags can enforce.
 - **The tag starts `.github/workflows/release.yml`**, which refuses a tag
   that isn't the version, builds the binaries, packs them into a SwiftPM
   artifact bundle as well (`Scripts/artifact-bundle.sh`), runs the bundle's
@@ -240,6 +242,16 @@ Decided by the Maintainer on 2026-12-21, in row 28.
   (`Scripts/check-artifact-bundle.sh`). A pull request that changes the
   workflow or those two scripts runs its builds and checks without
   publishing.
+- **swift-affected-tests-plugin takes the release by itself.** Its Update
+  workflow runs daily, or from its Actions tab, and opens the pull request
+  that points it at the release, with the checksum from `SHA256SUMS`, the
+  bundle's build provenance verified and the plugin's source from the tag,
+  and starts its CI (row 47). The Maintainer merges that pull request, and
+  a workflow there tags its merge commit with the same version, with a
+  deploy key; CI on that tag checks it. So a release takes one tag by hand,
+  here.
+  Only then can the README's `from:` for the plugin name the new version,
+  in a pull request of its own; a patch release doesn't need it.
 - **Between releases, `--version` prints the last release's version**: the
   plugin builds from source, so the version lives in the source, not in what
   the workflow writes into its own build.
