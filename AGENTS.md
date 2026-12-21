@@ -245,8 +245,9 @@ Decided by the Maintainer on 2026-12-21, in row 28.
 - **swift-affected-tests-plugin takes the release by itself.** Its Update
   workflow runs daily, or from its Actions tab, and opens the pull request
   that points it at the release, with the checksum from `SHA256SUMS`, the
-  bundle's build provenance verified and the plugin's source from the tag,
-  and starts its CI (row 47). The Maintainer merges that pull request, and
+  bundle's build provenance verified and the plugin's source from the tag
+  (row 47). GitHub holds that pull request's CI until the Maintainer
+  approves it, since a bot opened it. The Maintainer merges it, and
   a workflow there tags its merge commit with the same version, with a
   deploy key; CI on that tag checks it. So a release takes one tag by hand,
   here.
