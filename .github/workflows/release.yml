@@ -1,0 +1,197 @@
+# Release: builds the tool for macOS and Linux and attaches it to a GitHub
+# Release, when the Maintainer pushes a version tag such as 0.1.0. Item 28 of
+# TODOs-Archive.md; AGENTS.md, *Releases and versions*, says how a release is
+# made.
+#
+# - macOS: one universal binary, arm64 and x86_64, built with the newest Xcode
+#   that ships Swift 6.2.
+# - Linux: x86_64 and aarch64, linked fully statically with Swift's Static
+#   Linux SDK, so that one binary runs on any distribution. The SDK must match
+#   the compiler exactly, so the image is pinned to swift:6.2.4, and the SDK's
+#   checksum is the one swift.org lists for it.
+#
+# The tag must equal Version.current in Sources/AffectedTestsCLI/Version.swift,
+# which `--version` prints, and CHANGELOG.md's newest release; a tag that
+# differs fails before anything is built. The release's notes are that
+# release's section of CHANGELOG.md. Each archive holds the binary and the
+# license; SHA256SUMS lists their checksums, and a build provenance
+# attestation signs each archive. A last job installs each archive from the
+# published release, on macOS and on Linux on both architectures, and runs it.
+#
+# A pull request that changes this file runs the builds, without publishing,
+# so that a change to the release is tried before a tag needs it.
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  STATIC_SDK_URL: https://download.swift.org/swift-6.2.4-release/static-sdk/swift-6.2.4-RELEASE/swift-6.2.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz
+  STATIC_SDK_CHECKSUM: 24bdf84495dd31a6de2eb679647c1982b747bfbfe1a2060c779d84dcecd902a4
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the version, and check the tag against it
+        id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(sed -nE 's/^ *public static let current = "([^"]+)"$/\1/p' Sources/AffectedTestsCLI/Version.swift)
+          newest=$(sed -nE 's/^## (.+)$/\1/p' CHANGELOG.md | head -1)
+          echo "Version.swift: $version; CHANGELOG.md: $newest; tag: ${TAG:-none}"
+          if [[ -z "$version" || "$version" != "$newest" ]]; then
+            echo "::error::Version.swift and CHANGELOG.md name different versions"
+            exit 1
+          fi
+          if [[ -n "$TAG" && "$TAG" != "$version" ]]; then
+            echo "::error::the tag $TAG is not the version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: Build for macOS
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select the newest Xcode with Swift 6.2
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Build a universal binary
+        run: swift build -c release --product affected-tests --arch arm64 --arch x86_64
+      - name: Check and pack it
+        run: |
+          binary=.build/apple/Products/Release/affected-tests
+          lipo -verify_arch "$binary" arm64 x86_64
+          [[ "$("$binary" --version)" == "$VERSION" ]]
+          mkdir -p dist
+          cp "$binary" LICENSE dist/
+          tar -C dist -czf "affected-tests-$VERSION-macos.tar.gz" affected-tests LICENSE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: affected-tests-*-macos.tar.gz
+          if-no-files-found: error
+
+  linux:
+    name: Build for Linux
+    needs: version
+    runs-on: ubuntu-24.04
+    container: swift:6.2.4
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Trust the checkout
+        # The container's user doesn't own the checkout, which git refuses.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the Static Linux SDK
+        run: swift sdk install "$STATIC_SDK_URL" --checksum "$STATIC_SDK_CHECKSUM"
+      - name: Build for x86_64 and aarch64
+        run: |
+          for arch in x86_64 aarch64; do
+            swift build -c release --product affected-tests --swift-sdk "$arch-swift-linux-musl"
+          done
+      - name: Check and pack them
+        run: |
+          for arch in x86_64 aarch64; do
+            binary=".build/$arch-swift-linux-musl/release/affected-tests"
+            # A static binary asks for no program interpreter.
+            if grep -q 'program interpreter' <<< "$(readelf -l "$binary")"; then
+              echo "::error::$binary is not static"
+              exit 1
+            fi
+            mkdir -p "dist/$arch"
+            cp "$binary" LICENSE "dist/$arch/"
+            tar -C "dist/$arch" -czf "affected-tests-$VERSION-linux-$arch.tar.gz" affected-tests LICENSE
+          done
+          [[ "$(dist/x86_64/affected-tests --version)" == "$VERSION" ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: affected-tests-*-linux-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: [version, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job whose token may write: it creates the release, and signs
+    # the archives' provenance.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List the checksums
+        working-directory: dist
+        run: sha256sum affected-tests-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/affected-tests-*.tar.gz
+      - name: Create the release
+        run: |
+          awk -v heading="## $VERSION" '$0 == heading { found = 1; next } found && /^## / { exit } found' CHANGELOG.md > notes.md
+          gh release create "$VERSION" dist/* --verify-tag --title "$VERSION" --notes-file notes.md
+
+  install:
+    name: Install from the release (${{ matrix.os }})
+    if: github.ref_type == 'tag'
+    needs: [version, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, archive: macos }
+          - { os: ubuntu-24.04, archive: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, archive: linux-aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCHIVE: affected-tests-${{ needs.version.outputs.version }}-${{ matrix.archive }}.tar.gz
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download, verify and run the archive
+        run: |
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --pattern SHA256SUMS
+          grep " $ARCHIVE\$" SHA256SUMS | shasum -a 256 -c -
+          gh attestation verify "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
+          tar -xzf "$ARCHIVE"
+          [[ "$(./affected-tests --version)" == "$VERSION" ]]
+          ./affected-tests --help | head -1
