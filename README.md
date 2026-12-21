@@ -45,15 +45,28 @@ that uses it may stay on an older tools version (measured: 5.9, with Swift 6.2).
 
 The tool depends on [swift-syntax](https://github.com/swiftlang/swift-syntax),
 which SwiftPM fetches from GitHub and builds with it, so the plugin's first run
-takes longer: measured on Linux with 4 cores, a clean first
-`swift package affected-tests` took 66.5 s, where it took 9.4 s without
-swift-syntax. The plugin builds the tool for debugging; later runs reuse it.
+takes longer. The package's default trait, `SyntaxScanner`, brings it in; turn
+the trait off and the tool is built without swift-syntax and without its
+default scanner, so every run then needs `--scanner token` (see
+[Scanners](#scanners)). SwiftPM still fetches swift-syntax, but doesn't build
+it. Measured on Linux with 4 cores, from a sample package's clean first
+`swift package affected-tests`, which builds the tool for debugging: 63.7 s
+with the trait, 7.9 s without it. Later runs reuse the build.
 
 Add the package as a dependency (path or git URL):
 
 ```swift
 dependencies: [
     .package(path: "../affected-tests"),   // or .package(url: "…", branch: "main")
+],
+```
+
+Or, without swift-syntax, which needs tools version 6.1 or later in the package
+that uses it:
+
+```swift
+dependencies: [
+    .package(path: "../affected-tests", traits: []),
 ],
 ```
 
@@ -93,6 +106,11 @@ AT=path/to/affected-tests/.build/release/affected-tests
 
 $AT --package-path . --base origin/main --explain
 ```
+
+Add `--disable-default-traits` to the build for a tool without swift-syntax,
+and pass `--scanner token` on every run. Measured on Linux with 4 cores, a clean
+release build of the tool takes 9.2 s that way and 313.4 s with the trait, and
+the binary is 0.9 MB instead of 38.5 MB.
 
 The standalone tool reads the package with `swift package describe --type json`.
 
@@ -168,8 +186,12 @@ The tool reads each test file's imports and test declarations with one of two sc
   syntax tree, so raw strings, regex literals, string interpolation, `#if` blocks and qualified
   attributes such as `@Testing.Test` are read as the compiler reads them.
 - `--scanner token`: `TokenScanner` blanks comments and strings, then reads tokens and brace depth,
-  with no parser. It is the tool's first scanner, kept for comparison and for library users who
-  don't want swift-syntax.
+  with no parser. It is the tool's first scanner, kept for comparison and for those who don't want
+  swift-syntax.
+
+`SyntaxScanner` is built into the tool only with the package's `SyntaxScanner` trait, which is on
+by default. Without the trait, `--scanner syntax`, and a run that names no scanner, fail with an
+error that says so; the tool doesn't fall back to the token scanner.
 
 Both find the same facts for ordinary code. Where they differ, the token scanner is the one that is
 wrong: a `{` in a regex literal hides the types after it, a keyword used as a member name, as in
@@ -202,7 +224,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 119 Swift Testing tests
+swift test             # 121 Swift Testing tests
+swift test --disable-default-traits    # 122: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
