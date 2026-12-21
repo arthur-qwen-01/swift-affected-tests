@@ -128,17 +128,28 @@ public enum Command {
     }
 
     /// The list `--changed-files` names: standard input for `-`, else the file.
-    /// A file that can't be read is an error, not an empty list, which would
+    /// An input that can't be read is an error, not an empty list, which would
     /// select no tests.
     static func contents(ofChangedFiles path: String, console: Console) throws -> Data {
         guard path != "-" else {
-            return console.readInput()
+            do {
+                return try console.readInput()
+            } catch {
+                throw CommandError(Self.unreadableInput)
+            }
         }
         guard let data = FileManager.default.contents(atPath: path) else {
             throw CommandError("cannot read \(path)")
         }
         return data
     }
+
+    /// The error for a standard input that can't be read, which is how the
+    /// tool finds it when SwiftPM's command plugin runs it.
+    static let unreadableInput = """
+        cannot read standard input for --changed-files -; through the plugin, \
+        which gives the tool none, pass the list in a file
+        """
 
     /// The lines to print for `format`.
     static func output(of selection: Selection, format: String) throws -> [String] {

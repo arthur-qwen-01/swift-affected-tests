@@ -126,6 +126,38 @@ import Testing
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
     }
 
+    @Test func standardInputThatCannotBeReadIsAnErrorNotACrash() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let streams = try Streams(in: directory, input: "")
+        // A directory opens for reading, and every read of it fails.
+        let unreadable = try #require(FileHandle(forReadingAtPath: directory.path))
+        let console = Console(output: streams.output, error: streams.error, input: unreadable)
+        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", "-"]
+        let status = Command.run(BuiltIn.scannerArguments + arguments, console: console)
+        #expect(status == 1)
+        #expect(try streams.written().isEmpty)
+        let error = "error: cannot read standard input for --changed-files -; through the plugin, which gives the tool none, pass the list in a file"
+        #expect(try streams.errors() == [error])
+    }
+
+    @Test func anEmptyStandardInputIsAnEmptyList() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", "-"], input: "")
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors.isEmpty)
+    }
+
     @Test func anAbsoluteChangedFileIsTakenAsItIs() throws {
         let package = try Self.package()
         defer {
@@ -264,7 +296,7 @@ import Testing
         console.write("a")
         console.write("b")
         console.writeError("c")
-        #expect(console.readInput() == Data("input".utf8))
+        #expect(try console.readInput() == Data("input".utf8))
         #expect(try streams.written() == ["a", "b"])
         #expect(try streams.errors() == ["c"])
     }
