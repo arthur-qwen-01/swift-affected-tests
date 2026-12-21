@@ -71,12 +71,12 @@ public struct TokenScanner: SourceScanning, Sendable {
                 // A member's name, which may spell a keyword, as in
                 // `Kind.class`.
                 break
-            case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
+            case _ where depth == 0 && TokenRules.typeKeywords.contains(token) && !TokenRules.typeKeywords.contains(next):
                 // A top-level type or extension.
                 // - `class func` and `class var` can't occur at depth 0.
                 Self.appendNew(next, to: &topLevelTypes)
                 pendingTestAttribute = false
-            case _ where depth == 0 && Self.typeKeywords.contains(token):
+            case _ where depth == 0 && TokenRules.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
                 pendingTestAttribute = false
             default:
@@ -128,15 +128,15 @@ public struct TokenScanner: SourceScanning, Sendable {
         let declaration = before.first { token in
             !Self.isInTypeList(token)
         }
-        return declaration.map(Self.inheritingKeywords.contains) ?? false
+        return declaration.map(TokenRules.inheritingKeywords.contains) ?? false
     }
 
     /// True for a token that a list of types can hold: a name that is no
     /// keyword these lists stop at, or `.`, `,`, `:`, `<`, `>` and `&`.
     static func isInTypeList(_ token: String) -> Bool {
-        let stops = Self.inheritingKeywords.union(Self.nonInheritingKeywords)
+        let stops = TokenRules.inheritingKeywords.union(TokenRules.nonInheritingKeywords)
         let isName = Self.isIdentifier(token) && !stops.contains(token)
-        return isName || Self.typeListPunctuation.contains(token)
+        return isName || TokenRules.typeListPunctuation.contains(token)
     }
 
     /// Appends `name` to `names` when it is an identifier not yet there.
@@ -171,7 +171,7 @@ public struct TokenScanner: SourceScanning, Sendable {
         while rest.first == "@" {
             rest = Self.droppingAttribute(rest)
         }
-        while let first = rest.first, Self.accessModifiers.contains(first) {
+        while let first = rest.first, TokenRules.accessModifiers.contains(first) {
             rest = rest.dropFirst()
         }
         return rest
@@ -195,7 +195,7 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// The tokens after the kind of a single-declaration import, such as the
     /// `struct` of `import struct Models.User`.
     static func droppingImportKind(_ tokens: ArraySlice<String>) -> ArraySlice<String> {
-        guard let first = tokens.first, Self.importKinds.contains(first) else {
+        guard let first = tokens.first, TokenRules.importKinds.contains(first) else {
             return tokens
         }
         return tokens.dropFirst()
@@ -267,8 +267,16 @@ public struct TokenScanner: SourceScanning, Sendable {
             c == "\n" ? "\n" : " "
         }
 
+        // The last scalar of the last token before here, or nil at the start:
+        // a `"` after a string or regex literal. Comments don't change it, as
+        // they don't change the previous token of Swift's lexer.
+        var lastTokenEnd: Unicode.Scalar? = nil
+
         // Copies the next scalar unchanged and moves past it.
         func keep() {
+            if !CharacterSet.whitespacesAndNewlines.contains(s[i]) {
+                lastTokenEnd = s[i]
+            }
             out.append(s[i])
             i += 1
         }
@@ -321,51 +329,111 @@ public struct TokenScanner: SourceScanning, Sendable {
             s[i...].starts(with: delimiter)
         }
 
-        // True when a bare regex literal can start at the `/` here, as Swift
-        // reads one (SE-0354): not before a space or a tab, and where an
-        // expression starts, so not after an operand, which a name, a number
-        // or a closing bracket ends, unless that name is a keyword that an
-        // expression follows, such as `return`.
-        func bareRegexCanStart() -> Bool {
-            guard at(1) != " ", at(1) != "\t" else {
-                return false
+        // How sure Swift's lexer is of a regex literal that starts here:
+        // certain where nothing else can start, and possible where a prefix
+        // `/` could, which holds only if the literal is well formed.
+        enum RegexOpening {
+            case certain
+            case possible
+        }
+
+        // The opening of a bare regex literal at the `/` here, as Swift's
+        // lexer reads one (SE-0354), or nil when none can start. The `/` is
+        // part of an operator, the run of operator scalars it is in. Right
+        // after a token, that operator is postfix or binary, and no regex. In
+        // front of a token, it is a prefix, and the literal possible. Free on
+        // both sides, the literal is certain where an expression starts, and
+        // there is none after an operand: a name, a number, a closing bracket,
+        // a literal, or a keyword that is a value, as `self`. Never where the
+        // `/` names an operator, as after `func`. An operator of more scalars
+        // free on both sides, such as `+/`, is taken for a binary one.
+        func bareRegexOpening() -> RegexOpening? {
+            let run = out.reversed().prefix(while: TokenRules.operatorScalars.contains)
+            let start = i - run.count
+            let before = start > 0 ? s[start - 1] : " "
+            let afterComment = before == "/" && start > 1 && s[start - 2] == "*"
+            guard !run.contains("/"), TokenRules.separatorsBefore.contains(before) || afterComment else {
+                return nil
             }
-            let before = out.reversed().drop { c in
+            let code = out.reversed().dropFirst(run.count).drop { c in
                 CharacterSet.whitespacesAndNewlines.contains(c)
             }
-            guard let last = before.first else {
-                return true
+            let afterName = lastTokenEnd.map(TokenRules.isNameScalar) ?? false
+            let word = afterName ? TokenRules.trailingWord(code) : ""
+            let end = i + 1 + s[(i + 1)...].prefix(while: TokenRules.operatorScalars.contains).count
+            let rightBound = end < s.count && !TokenRules.separatorsAfter.contains(s[end])
+            guard !TokenRules.keywordsBeforeAnOperator.contains(word) else {
+                return nil
             }
-            let word = String(String.UnicodeScalarView(before.prefix(while: Self.isNameScalar).reversed()))
-            guard word.isEmpty else {
-                return Self.keywordsBeforeAnExpression.contains(word)
+            guard !rightBound else {
+                return .possible
             }
-            return !Self.operandEnds.contains(last)
+            guard run.isEmpty else {
+                return nil
+            }
+            guard let last = lastTokenEnd else {
+                return .certain
+            }
+            guard !afterName else {
+                return TokenRules.keywordsBeforeARegex.contains(word) ? .certain : nil
+            }
+            guard !TokenRules.scalarsBeforeNoRegex.contains(last) else {
+                return nil
+            }
+            return TokenRules.scalarsBeforeAPossibleRegex.contains(last) ? .possible : .certain
         }
 
         // The length of a regex literal that starts here, or nil when none
-        // does: `#/…/#`, with as many `#`s at both ends, which may span lines,
-        // or a bare `/…/` on one line. A backslash escapes the scalar after it.
+        // does, read as Swift's lexer reads it: `#/…/#`, with as many `#`s at
+        // both ends, which spans lines when a newline follows its opening, or
+        // a bare `/…/`. A backslash escapes the scalar after it. A possible
+        // literal holds only when it closes, ends in no space or tab, and
+        // closes every group it opens. A certain one left open ends at the end
+        // of its line, or the end of its first line if it spans lines.
         func regexLength() -> Int? {
             let hashes = s[i...].prefix { c in c == "#" }.count
-            guard at(hashes) == "/", hashes > 0 || bareRegexCanStart() else {
+            guard at(hashes) == "/", let opening = hashes > 0 ? RegexOpening.certain : bareRegexOpening() else {
                 return nil
             }
             let closing = [Unicode.Scalar("/")] + Array(repeating: Unicode.Scalar("#"), count: hashes)
-            var j = i + hashes + 1
+            let start = i + hashes + 1
+            let blanks = s[start...].prefix { c in c == " " || c == "\t" }.count
+            let firstNewline = hashes > 0 && s[(start + blanks)...].first == "\n" ? start + blanks : nil
+            let open = opening == .certain ? (firstNewline ?? s.count) - i : nil
+            var j = start
+            var groups = 0
+            var classes = 0
+            var lastSpace = -1
             while j < s.count {
                 switch s[j] {
-                case "\n" where hashes == 0:
-                    return nil
+                case "\n" where firstNewline == nil:
+                    return opening == .certain ? j - i : nil
+                case "/" where hashes == 0 && (j + 1 < s.count && (s[j + 1] == "*" || s[j + 1] == "/")):
+                    // A comment, which the lexer prefers to a closing slash.
+                    return opening == .certain ? j - i : nil
                 case "/" where s[j...].starts(with: closing):
-                    return j + closing.count - i
-                case "\\":
-                    j += 2
-                default:
+                    let holds = opening == .certain || lastSpace != j - 1
+                    return holds ? j + closing.count - i : nil
+                case "\\" where j + 1 < s.count && s[j + 1] != "\n":
                     j += 1
+                case "[":
+                    classes += 1
+                case "]":
+                    classes = max(classes - 1, 0)
+                case "(" where classes == 0:
+                    groups += 1
+                case ")" where classes == 0 && groups == 0 && opening == .possible:
+                    return nil
+                case ")" where classes == 0:
+                    groups = max(groups - 1, 0)
+                case " ", "\t":
+                    lastSpace = j
+                default:
+                    break
                 }
+                j += 1
             }
-            return nil
+            return open
         }
 
         // One step in code: a comment, the start of a string, a regex
@@ -378,6 +446,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 skipBlockComment()
             case (_, _, _, let length?, _):
                 skip(length)
+                lastTokenEnd = "\""
             case (_, _, let opening?, _, _):
                 let quotes = opening.multiline ? 3 : 1
                 skip(opening.hashes + quotes)
@@ -415,9 +484,11 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "\"" where startsWith(quotes + hashMarks):
                 skip(quotes.count + hashes)
                 stack.removeLast()
+                lastTokenEnd = "\""
             case "\n" where !multiline:
                 // Ends a single-line string left open at the end of its line.
                 stack.removeLast()
+                lastTokenEnd = "\""
                 skip(1)
             default:
                 skip(1)
@@ -434,38 +505,5 @@ public struct TokenScanner: SourceScanning, Sendable {
         }
         return String(out)
     }
-
-    // MARK: Keywords
-
-    /// True for a scalar that a name or a number is made of.
-    private static func isNameScalar(_ c: Unicode.Scalar) -> Bool {
-        c == "_" || CharacterSet.alphanumerics.contains(c)
-    }
-
-    /// Keywords after which an expression starts, so that a `/` after them
-    /// starts a regex literal.
-    private static let keywordsBeforeAnExpression: Set<String> = [
-        "return", "case", "in", "where", "if", "guard", "while", "else", "throw", "try", "await", "switch",
-    ]
-
-    /// Scalars that end an operand, after which a `/` divides.
-    private static let operandEnds: Set<Unicode.Scalar> = [")", "]", "}", "`"]
-
-    private static let importKinds: Set<String> = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func", "actor"]
-
-    private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
-
-    private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
-
-    /// The keywords whose declaration may inherit from a type, or extend it.
-    private static let inheritingKeywords: Set<String> = Self.typeKeywords.union(["protocol"])
-
-    /// Keywords before which a list of types never goes back, as the `let`
-    /// of `let XCTestCase = 1` and the `where` of `where Self: XCTestCase`.
-    private static let nonInheritingKeywords: Set<String> = [
-        "let", "var", "func", "init", "subscript", "case", "where", "typealias", "return", "in",
-    ]
-
-    private static let typeListPunctuation: Set<String> = [".", ",", ":", "<", ">", "&"]
 }
 

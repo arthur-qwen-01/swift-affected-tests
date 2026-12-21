@@ -58,7 +58,16 @@ let package = Package(
         ),
         .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(name: "AffectedTestsCoreTests", dependencies: ["AffectedTestsCore", "TestSupport"]),
-        .testTarget(name: "AffectedTestsSyntaxTests", dependencies: ["AffectedTestsSyntax", "AffectedTestsCore", "TestSupport"]),
+        .testTarget(
+            name: "AffectedTestsSyntaxTests",
+            dependencies: [
+                "AffectedTestsSyntax",
+                "AffectedTestsCore",
+                "TestSupport",
+                .product(name: "SwiftSyntax", package: "swift-syntax"),
+                .product(name: "SwiftParser", package: "swift-syntax"),
+            ]
+        ),
         .testTarget(name: "AffectedTestsCLITests", dependencies: ["AffectedTestsCLI", "AffectedTestsCore", "TestSupport"]),
     ]
 )
