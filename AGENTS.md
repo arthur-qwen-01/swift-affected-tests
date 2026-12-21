@@ -246,8 +246,10 @@ Decided by the Maintainer on 2026-12-21, in row 28.
   workflow runs daily, or from its Actions tab, and opens the pull request
   that points it at the release, with the checksum from `SHA256SUMS`, the
   bundle's build provenance verified and the plugin's source from the tag,
-  and starts its CI (row 47). The Maintainer merges that pull request and
-  tags its merge commit with the same version; CI on that tag checks it.
+  and starts its CI (row 47). The Maintainer merges that pull request, and
+  a workflow there tags its merge commit with the same version, with a
+  deploy key; CI on that tag checks it. So a release takes one tag by hand,
+  here.
   Only then can the README's `from:` for the plugin name the new version,
   in a pull request of its own; a patch release doesn't need it.
 - **Between releases, `--version` prints the last release's version**: the
