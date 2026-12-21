@@ -284,7 +284,7 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 121 Swift Testing tests
+swift test             # 123 Swift Testing tests
 swift test --disable-default-traits    # 122: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
