@@ -39,25 +39,27 @@ public struct TokenScanner: SourceScanning, Sendable {
 
     /// The top-level types and the tests that tokens declare.
     static func testDeclarations(inTokens tokens: [String]) -> TestDeclarations {
-        // Each token with the one after it; the last with an empty string.
-        let nextTokens = Array(tokens.dropFirst()) + [""]
         var topLevelTypes: [String] = []
         var freeTestFunctions: [String] = []
         var declaresTests = false
         var depth = 0
         var pendingTestAttribute = false
-        for (token, next) in zip(tokens, nextTokens) {
+        for index in tokens.indices {
+            let token = tokens[index]
+            let previous = Self.token(at: index - 1, in: tokens)
+            let next = Self.token(at: index + 1, in: tokens)
+            let attribute = Self.attributeName(at: index, in: tokens)
             switch token {
             case "{":
                 depth += 1
             case "}":
                 depth = max(0, depth - 1)
-            case "@" where next == "Test" && depth == 0:
+            case "@" where attribute == "Test" && depth == 0:
                 declaresTests = true
                 pendingTestAttribute = true
-            case "@" where next == "Test" || next == "Suite":
+            case "@" where attribute == "Test" || attribute == "Suite":
                 declaresTests = true
-            case "XCTestCase":
+            case "XCTestCase" where Self.isInheritedOrExtended(at: index, in: tokens):
                 declaresTests = true
             case "func" where depth == 0 && pendingTestAttribute:
                 // A free function marked `@Test`.
@@ -65,12 +67,16 @@ public struct TokenScanner: SourceScanning, Sendable {
                 pendingTestAttribute = false
             case "func" where next.hasPrefix("test"):
                 declaresTests = true
-            case _ where depth == 0 && Self.typeKeywords.contains(token) && !Self.typeKeywords.contains(next):
+            case _ where previous == ".":
+                // A member's name, which may spell a keyword, as in
+                // `Kind.class`.
+                break
+            case _ where depth == 0 && TokenRules.typeKeywords.contains(token) && !TokenRules.typeKeywords.contains(next):
                 // A top-level type or extension.
                 // - `class func` and `class var` can't occur at depth 0.
                 Self.appendNew(next, to: &topLevelTypes)
                 pendingTestAttribute = false
-            case _ where depth == 0 && Self.typeKeywords.contains(token):
+            case _ where depth == 0 && TokenRules.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
                 pendingTestAttribute = false
             default:
@@ -82,6 +88,55 @@ public struct TokenScanner: SourceScanning, Sendable {
             freeTestFunctions: freeTestFunctions,
             declaresTests: declaresTests
         )
+    }
+
+    /// The token at `index`, or an empty string past either end.
+    static func token(at index: Int, in tokens: [String]) -> String {
+        tokens.indices.contains(index) ? tokens[index] : ""
+    }
+
+    /// The name of the attribute that the `@` at `index` starts, the last
+    /// component of a qualified one: `Test` for `@Test` and for
+    /// `@Testing.Test`. Nil when the token there is no `@`.
+    static func attributeName(at index: Int, in tokens: [String]) -> String? {
+        guard tokens[index] == "@" else {
+            return nil
+        }
+        return Self.lastName(in: tokens[(index + 1)...])
+    }
+
+    /// The last component of the qualified name that tokens start with:
+    /// `B` for `A . B`, and `A` for `A` alone. Nil for no tokens.
+    static func lastName(in tokens: ArraySlice<String>) -> String? {
+        guard let first = tokens.first else {
+            return nil
+        }
+        let rest = tokens.dropFirst()
+        guard rest.first == ".", rest.count > 1 else {
+            return first
+        }
+        return Self.lastName(in: rest.dropFirst())
+    }
+
+    /// True when the type named at `index` is in a type's inheritance list or
+    /// is the type an extension extends, as `XCTestCase` is in
+    /// `class LegacyTests: XCTestCase` and in `extension XCTestCase`: going
+    /// back from it over names and the punctuation of a list of types reaches
+    /// a keyword that declares a type first.
+    static func isInheritedOrExtended(at index: Int, in tokens: [String]) -> Bool {
+        let before = tokens[..<index].reversed()
+        let declaration = before.first { token in
+            !Self.isInTypeList(token)
+        }
+        return declaration.map(TokenRules.inheritingKeywords.contains) ?? false
+    }
+
+    /// True for a token that a list of types can hold: a name that is no
+    /// keyword these lists stop at, or `.`, `,`, `:`, `<`, `>` and `&`.
+    static func isInTypeList(_ token: String) -> Bool {
+        let stops = TokenRules.inheritingKeywords.union(TokenRules.nonInheritingKeywords)
+        let isName = Self.isIdentifier(token) && !stops.contains(token)
+        return isName || TokenRules.typeListPunctuation.contains(token)
     }
 
     /// Appends `name` to `names` when it is an identifier not yet there.
@@ -116,7 +171,7 @@ public struct TokenScanner: SourceScanning, Sendable {
         while rest.first == "@" {
             rest = Self.droppingAttribute(rest)
         }
-        while let first = rest.first, Self.accessModifiers.contains(first) {
+        while let first = rest.first, TokenRules.accessModifiers.contains(first) {
             rest = rest.dropFirst()
         }
         return rest
@@ -140,7 +195,7 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// The tokens after the kind of a single-declaration import, such as the
     /// `struct` of `import struct Models.User`.
     static func droppingImportKind(_ tokens: ArraySlice<String>) -> ArraySlice<String> {
-        guard let first = tokens.first, Self.importKinds.contains(first) else {
+        guard let first = tokens.first, TokenRules.importKinds.contains(first) else {
             return tokens
         }
         return tokens.dropFirst()
@@ -187,9 +242,10 @@ public struct TokenScanner: SourceScanning, Sendable {
         return tokens
     }
 
-    /// Replaces comments and string-literal contents with spaces, keeping newlines,
-    /// so later passes see only code. Handles nested block comments, multi-line and
-    /// raw strings, and string interpolation.
+    /// Replaces comments, string-literal contents and regex literals with
+    /// spaces, keeping newlines, so later passes see only code. Handles nested
+    /// block comments, multi-line and raw strings, string interpolation, and
+    /// regex literals bare (`/…/`) and extended (`#/…/#`).
     static func stripCommentsAndStrings(_ source: String) -> String {
         let s = Array(source.unicodeScalars)
         var out = String.UnicodeScalarView()
@@ -211,8 +267,16 @@ public struct TokenScanner: SourceScanning, Sendable {
             c == "\n" ? "\n" : " "
         }
 
+        // The last scalar of the last token before here, or nil at the start:
+        // a `"` after a string or regex literal. Comments don't change it, as
+        // they don't change the previous token of Swift's lexer.
+        var lastTokenEnd: Unicode.Scalar? = nil
+
         // Copies the next scalar unchanged and moves past it.
         func keep() {
+            if !CharacterSet.whitespacesAndNewlines.contains(s[i]) {
+                lastTokenEnd = s[i]
+            }
             out.append(s[i])
             i += 1
         }
@@ -265,26 +329,136 @@ public struct TokenScanner: SourceScanning, Sendable {
             s[i...].starts(with: delimiter)
         }
 
-        // One step in code: a comment, the start of a string, the end of an
-        // interpolation, or a scalar kept as it is.
+        // How sure Swift's lexer is of a regex literal that starts here:
+        // certain where nothing else can start, and possible where a prefix
+        // `/` could, which holds only if the literal is well formed.
+        enum RegexOpening {
+            case certain
+            case possible
+        }
+
+        // The opening of a bare regex literal at the `/` here, as Swift's
+        // lexer reads one (SE-0354), or nil when none can start. The `/` is
+        // part of an operator, the run of operator scalars it is in. Right
+        // after a token, that operator is postfix or binary, and no regex. In
+        // front of a token, it is a prefix, and the literal possible. Free on
+        // both sides, the literal is certain where an expression starts, and
+        // there is none after an operand: a name, a number, a closing bracket,
+        // a literal, or a keyword that is a value, as `self`. Never where the
+        // `/` names an operator, as after `func`. An operator of more scalars
+        // free on both sides, such as `+/`, is taken for a binary one.
+        func bareRegexOpening() -> RegexOpening? {
+            let run = out.reversed().prefix(while: TokenRules.operatorScalars.contains)
+            let start = i - run.count
+            let before = start > 0 ? s[start - 1] : " "
+            let afterComment = before == "/" && start > 1 && s[start - 2] == "*"
+            guard !run.contains("/"), TokenRules.separatorsBefore.contains(before) || afterComment else {
+                return nil
+            }
+            let code = out.reversed().dropFirst(run.count).drop { c in
+                CharacterSet.whitespacesAndNewlines.contains(c)
+            }
+            let afterName = lastTokenEnd.map(TokenRules.isNameScalar) ?? false
+            let word = afterName ? TokenRules.trailingWord(code) : ""
+            let end = i + 1 + s[(i + 1)...].prefix(while: TokenRules.operatorScalars.contains).count
+            let rightBound = end < s.count && !TokenRules.separatorsAfter.contains(s[end])
+            guard !TokenRules.keywordsBeforeAnOperator.contains(word) else {
+                return nil
+            }
+            guard !rightBound else {
+                return .possible
+            }
+            guard run.isEmpty else {
+                return nil
+            }
+            guard let last = lastTokenEnd else {
+                return .certain
+            }
+            guard !afterName else {
+                return TokenRules.keywordsBeforeARegex.contains(word) ? .certain : nil
+            }
+            guard !TokenRules.scalarsBeforeNoRegex.contains(last) else {
+                return nil
+            }
+            return TokenRules.scalarsBeforeAPossibleRegex.contains(last) ? .possible : .certain
+        }
+
+        // The length of a regex literal that starts here, or nil when none
+        // does, read as Swift's lexer reads it: `#/…/#`, with as many `#`s at
+        // both ends, which spans lines when a newline follows its opening, or
+        // a bare `/…/`. A backslash escapes the scalar after it. A possible
+        // literal holds only when it closes, ends in no space or tab, and
+        // closes every group it opens. A certain one left open ends at the end
+        // of its line, or the end of its first line if it spans lines.
+        func regexLength() -> Int? {
+            let hashes = s[i...].prefix { c in c == "#" }.count
+            guard at(hashes) == "/", let opening = hashes > 0 ? RegexOpening.certain : bareRegexOpening() else {
+                return nil
+            }
+            let closing = [Unicode.Scalar("/")] + Array(repeating: Unicode.Scalar("#"), count: hashes)
+            let start = i + hashes + 1
+            let blanks = s[start...].prefix { c in c == " " || c == "\t" }.count
+            let firstNewline = hashes > 0 && s[(start + blanks)...].first == "\n" ? start + blanks : nil
+            let open = opening == .certain ? (firstNewline ?? s.count) - i : nil
+            var j = start
+            var groups = 0
+            var classes = 0
+            var lastSpace = -1
+            while j < s.count {
+                switch s[j] {
+                case "\n" where firstNewline == nil:
+                    return opening == .certain ? j - i : nil
+                case "/" where hashes == 0 && (j + 1 < s.count && (s[j + 1] == "*" || s[j + 1] == "/")):
+                    // A comment, which the lexer prefers to a closing slash.
+                    return opening == .certain ? j - i : nil
+                case "/" where s[j...].starts(with: closing):
+                    let holds = opening == .certain || lastSpace != j - 1
+                    return holds ? j + closing.count - i : nil
+                case "\\" where j + 1 < s.count && s[j + 1] != "\n":
+                    j += 1
+                case "[":
+                    classes += 1
+                case "]":
+                    classes = max(classes - 1, 0)
+                case "(" where classes == 0:
+                    groups += 1
+                case ")" where classes == 0 && groups == 0 && opening == .possible:
+                    return nil
+                case ")" where classes == 0:
+                    groups = max(groups - 1, 0)
+                case " ", "\t":
+                    lastSpace = j
+                default:
+                    break
+                }
+                j += 1
+            }
+            return open
+        }
+
+        // One step in code: a comment, the start of a string, a regex
+        // literal, the end of an interpolation, or a scalar kept as it is.
         func stepInCode(interpolationParens parens: Int?) {
-            switch (s[i], at(1), stringOpening(), parens) {
-            case ("/", "/"?, _, _):
+            switch (s[i], at(1), stringOpening(), regexLength(), parens) {
+            case ("/", "/"?, _, _, _):
                 skipLineComment()
-            case ("/", "*"?, _, _):
+            case ("/", "*"?, _, _, _):
                 skipBlockComment()
-            case (_, _, let opening?, _):
+            case (_, _, _, let length?, _):
+                skip(length)
+                lastTokenEnd = "\""
+            case (_, _, let opening?, _, _):
                 let quotes = opening.multiline ? 3 : 1
                 skip(opening.hashes + quotes)
                 stack.append(.string(hashes: opening.hashes, multiline: opening.multiline))
-            case ("(", _, _, let parens?):
+            case ("(", _, _, _, let parens?):
                 stack[stack.count - 1] = .code(interpolationParens: parens + 1)
                 keep()
-            case (")", _, _, 0?):
+            case (")", _, _, _, 0?):
                 // Closes the interpolation, back in its string.
                 stack.removeLast()
                 skip(1)
-            case (")", _, _, let parens?):
+            case (")", _, _, _, let parens?):
                 stack[stack.count - 1] = .code(interpolationParens: parens - 1)
                 keep()
             default:
@@ -310,9 +484,11 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "\"" where startsWith(quotes + hashMarks):
                 skip(quotes.count + hashes)
                 stack.removeLast()
+                lastTokenEnd = "\""
             case "\n" where !multiline:
                 // Ends a single-line string left open at the end of its line.
                 stack.removeLast()
+                lastTokenEnd = "\""
                 skip(1)
             default:
                 skip(1)
@@ -329,13 +505,5 @@ public struct TokenScanner: SourceScanning, Sendable {
         }
         return String(out)
     }
-
-    // MARK: Keywords
-
-    private static let importKinds: Set<String> = ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func", "actor"]
-
-    private static let accessModifiers: Set<String> = ["public", "package", "internal", "fileprivate", "private"]
-
-    private static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 }
 

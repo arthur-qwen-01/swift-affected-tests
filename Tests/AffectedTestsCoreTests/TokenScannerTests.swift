@@ -30,4 +30,15 @@ import Testing
         #expect(TokenScanner.imports(in: parsed) == ["Testing", "Core"])
         #expect(TokenScanner.testDeclarations(in: parsed) == declarations)
     }
+
+    @Test func anAtSignAtTheEndNamesNoAttribute() {
+        let facts = TokenScanner.scan("struct Value {}\n@")
+        #expect(facts.topLevelTypes == ["Value"])
+        #expect(!facts.declaresTests)
+    }
+
+    @Test func xCTestCaseWithNothingBeforeItIsNoSuperclass() {
+        let facts = TokenScanner.scan("XCTestCase")
+        #expect(!facts.declaresTests)
+    }
 }

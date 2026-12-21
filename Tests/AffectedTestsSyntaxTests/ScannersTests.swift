@@ -145,55 +145,75 @@ import Testing
         #expect(scanner.scan(fileAt: path) == expected)
     }
 
-    // MARK: Where the scanners differ
+    // MARK: Where the token scanner once differed (row 27)
 
     @Test(arguments: Scanner.allCases)
-    func aBraceInARegexLiteralHidesWhatFollowsFromTheTokenScanner(scanner: Scanner) {
+    func aBraceInARegexLiteralHidesNothing(scanner: Scanner) {
         let facts = scanner.scan("""
         let pattern = /{/
+        let quote = /"/
+        let extended = #/ { " /#
+        let lines = #/
+          {
+          /#
         struct After {}
         """)
-        let expected: [String] = switch scanner {
-        case .token:
-            []
-        case .syntax:
-            ["After"]
-        }
-        #expect(facts.topLevelTypes == expected)
+        #expect(facts.topLevelTypes == ["After"])
     }
 
     @Test(arguments: Scanner.allCases)
-    func aKeywordAsAMemberNameIsATypeToTheTokenScanner(scanner: Scanner) {
+    func aSlashAfterAnOperandDivides(scanner: Scanner) {
+        let facts = scanner.scan("""
+        let half = total / 2; struct Inside { let third = total / 3 }
+        let quarter = (total) / 4; struct After {}
+        """)
+        #expect(facts.topLevelTypes == ["Inside", "After"])
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func aKeywordAsAMemberNameIsNoType(scanner: Scanner) {
         let facts = scanner.scan("""
         let kind = Kind.class
         let count = 1
         """)
-        let expected: [String] = switch scanner {
-        case .token:
-            ["let"]
-        case .syntax:
-            []
-        }
-        #expect(facts.topLevelTypes == expected)
+        #expect(facts.topLevelTypes.isEmpty)
     }
 
     @Test(arguments: Scanner.allCases)
-    func aQualifiedTestAttributeIsATestOnlyToTheSyntaxScanner(scanner: Scanner) {
-        let facts = scanner.scan("@Testing.Test func qualified() {}")
-        let expected: [String] = switch scanner {
-        case .token:
-            []
-        case .syntax:
-            ["qualified"]
-        }
-        #expect(facts.freeTestFunctions == expected)
-        #expect(facts.declaresTests == (scanner == .syntax))
+    func aQualifiedTestAttributeMarksATest(scanner: Scanner) {
+        let facts = scanner.scan("""
+        @Testing.Test func qualified() {}
+        @Testing.Suite struct Checks {}
+        """)
+        #expect(facts.freeTestFunctions == ["qualified"])
+        #expect(facts.topLevelTypes == ["Checks"])
+        #expect(facts.declaresTests)
     }
 
     @Test(arguments: Scanner.allCases)
-    func anyXCTestCaseIsATestToTheTokenScanner(scanner: Scanner) {
-        let facts = scanner.scan("let XCTestCase = 1")
-        #expect(facts.declaresTests == (scanner == .token))
+    func aSuperclassOrExtensionXCTestCaseDeclaresTests(scanner: Scanner) {
+        let sources = [
+            "final class LegacyTests: XCTestCase {}",
+            "class LegacyTests: XCTest.XCTestCase {}",
+            "class LegacyTests<Value>: Base, XCTestCase where Value: Equatable {}",
+            "extension XCTestCase {}",
+        ]
+        for source in sources {
+            #expect(scanner.scan(source).declaresTests, "\(source)")
+        }
+    }
+
+    @Test(arguments: Scanner.allCases)
+    func anXCTestCaseThatIsNoSuperclassDeclaresNoTests(scanner: Scanner) {
+        let sources = [
+            "let XCTestCase = 1",
+            "func run(_ test: XCTestCase) {}",
+            "extension Helper where Self: XCTestCase {}",
+            "typealias Base = XCTestCase",
+        ]
+        for source in sources {
+            #expect(!scanner.scan(source).declaresTests, "\(source)")
+        }
     }
 }
 

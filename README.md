@@ -193,10 +193,15 @@ The tool reads each test file's imports and test declarations with one of two sc
 by default. Without the trait, `--scanner syntax`, and a run that names no scanner, fail with an
 error that says so; the tool doesn't fall back to the token scanner.
 
-Both find the same facts for ordinary code. Where they differ, the token scanner is the one that is
-wrong: a `{` in a regex literal hides the types after it, a keyword used as a member name, as in
-`Kind.class`, reads as a type, `@Testing.Test` isn't seen as a test, and a name `XCTestCase` that is
-no superclass marks a file as declaring tests. `ScannersTests` names each of these.
+Both find the same facts for ordinary code, and `ScannersTests` runs each expectation for both. The
+token scanner also blanks regex literals, telling a bare `/…/` from division as Swift's lexer does,
+by whether the `/` is bound to the token before it or the one after; `RegexLiteralTests` checks that
+against swift-syntax's lexer for every Swift keyword. It reads a keyword after `.` as a member name,
+sees qualified attributes such as `@Testing.Test`, and counts `XCTestCase` only as a superclass or
+an extended type. The words and scalars these rules read are listed in
+`Sources/AffectedTestsCore/TokenRules.swift`, where a rule grows when a case turns up. Without a
+parser it remains a set of rules for the common cases, so for code it doesn't foresee, the syntax
+scanner is the one to trust.
 
 ## Known limits of the import heuristic
 
