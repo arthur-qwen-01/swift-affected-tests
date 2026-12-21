@@ -194,11 +194,14 @@ by default. Without the trait, `--scanner syntax`, and a run that names no scann
 error that says so; the tool doesn't fall back to the token scanner.
 
 Both find the same facts for ordinary code, and `ScannersTests` runs each expectation for both. The
-token scanner also blanks regex literals, telling a bare `/…/` from division by the token before the
-`/`, much as Swift's lexer does, reads a keyword after `.` as a member name, sees qualified
-attributes such as `@Testing.Test`, and counts `XCTestCase` only as a superclass or an extended
-type. Without a parser it remains a set of rules for the common cases, so for code it doesn't
-foresee, the syntax scanner is the one to trust.
+token scanner also blanks regex literals, telling a bare `/…/` from division as Swift's lexer does,
+by whether the `/` is bound to the token before it or the one after; `RegexLiteralTests` checks that
+against swift-syntax's lexer for every Swift keyword. It reads a keyword after `.` as a member name,
+sees qualified attributes such as `@Testing.Test`, and counts `XCTestCase` only as a superclass or
+an extended type. The words and scalars these rules read are listed in
+`Sources/AffectedTestsCore/TokenRules.swift`, where a rule grows when a case turns up. Without a
+parser it remains a set of rules for the common cases, so for code it doesn't foresee, the syntax
+scanner is the one to trust.
 
 ## Known limits of the import heuristic
 
