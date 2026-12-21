@@ -82,7 +82,7 @@ To build it from source, add this package as a dependency, from a release
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.1"),
+    .package(url: "https://github.com/snofla/swift-affected-tests.git", from: "0.1.2"),
     // or .package(path: "../affected-tests"), or .package(url: "…", branch: "main")
 ],
 ```
@@ -134,7 +134,7 @@ binary and the license; `SHA256SUMS` lists their checksums, and each has a
 build provenance attestation that `gh attestation verify` checks:
 
 ```sh
-VERSION=0.1.1
+VERSION=0.1.2
 ARCHIVE=affected-tests-$VERSION-linux-x86_64.tar.gz   # or -linux-aarch64, -macos
 gh release download "$VERSION" --repo snofla/swift-affected-tests \
   --pattern "$ARCHIVE" --pattern SHA256SUMS
