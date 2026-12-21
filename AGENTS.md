@@ -130,6 +130,20 @@ in its caches, and the same `.build` mounted at another path fails to compile
 - **In a Claude session the Docker daemon may not be running.** `docker info`
   says so; then start `dockerd` in the background. It stopped twice in one
   session; start it again when it does.
+- **The package depends on swift-syntax, which SwiftPM fetches from
+  github.com.** In a Claude session a container reaches it only through the
+  session's proxy, on the host's network and with its certificate authority:
+
+  ```sh
+  docker run --rm --network host -e HTTPS_PROXY="$HTTPS_PROXY" \
+    -e GIT_SSL_CAINFO=/ca.crt -v /root/.ccr/ca-bundle.crt:/ca.crt:ro \
+    -v "$PWD:$PWD" -w "$PWD" swift:6.2 swift package resolve
+  ```
+
+  Resolve once in each build directory: `.build`, and
+  `--scratch-path .build/coverage/linux` for `Scripts/coverage.sh`. After
+  that, the builds and `Scripts/coverage.sh --docker` need no network
+  (measured in row 25).
 - **To compare a command's output between runs in Docker, merge standard
   output and standard error inside the container** (`bash -c '… 2>&1'`).
   Merged outside it, Docker interleaves the two streams differently from run

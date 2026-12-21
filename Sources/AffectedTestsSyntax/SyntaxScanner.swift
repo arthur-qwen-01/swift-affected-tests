@@ -1,0 +1,187 @@
+import AffectedTestsCore
+import SwiftParser
+import SwiftSyntax
+
+/// A scanner that parses a file with SwiftParser and reads its facts from the
+/// syntax tree. It finds the same kinds of facts as `TokenScanner`, and sees
+/// what only a parser sees, such as raw strings, string interpolation, `#if`
+/// blocks and attributes over several lines.
+public struct SyntaxScanner: SourceScanning, Sendable {
+    public init() {}
+
+    public static func parse(_ source: String) -> SourceFileSyntax {
+        Parser.parse(source: source)
+    }
+
+    public static func imports(in source: SourceFileSyntax) -> Set<String> {
+        let declarations = Self.topLevelDeclarations(in: source.statements)
+        let modules = declarations.compactMap(Self.importedModule)
+        return Set(modules)
+    }
+
+    public static func testDeclarations(in source: SourceFileSyntax) -> TestDeclarations {
+        let declarations = Self.topLevelDeclarations(in: source.statements)
+        let topLevelTypes = declarations.compactMap(Self.typeName(declaredBy:))
+        let freeTestFunctions = declarations.compactMap(Self.freeTestFunctionName)
+        return TestDeclarations(
+            topLevelTypes: Self.removingRepeats(topLevelTypes),
+            freeTestFunctions: Self.removingRepeats(freeTestFunctions),
+            declaresTests: Self.declaresTests(Syntax(source))
+        )
+    }
+
+    // MARK: Declarations
+
+    /// The declarations at the top level of a file, with those in its `#if`
+    /// blocks, whichever branch they are in.
+    static func topLevelDeclarations(in statements: CodeBlockItemListSyntax) -> [DeclSyntax] {
+        statements.flatMap { statement -> [DeclSyntax] in
+            guard let declaration = statement.item.as(DeclSyntax.self) else {
+                return []
+            }
+            guard let block = declaration.as(IfConfigDeclSyntax.self) else {
+                return [declaration]
+            }
+            let branches = block.clauses.compactMap { clause in
+                clause.elements?.as(CodeBlockItemListSyntax.self)
+            }
+            return branches.flatMap(Self.topLevelDeclarations(in:))
+        }
+    }
+
+    /// The module an `import` names, or nil for another declaration. For
+    /// `import struct Models.User`, this is `Models`.
+    static func importedModule(_ declaration: DeclSyntax) -> String? {
+        guard let component = declaration.as(ImportDeclSyntax.self)?.path.first else {
+            return nil
+        }
+        return Self.name(component.name)
+    }
+
+    /// The type a declaration declares or extends, or nil when it is none of
+    /// `struct`, `class`, `enum`, `actor` and `extension`. For
+    /// `extension A.B`, this is `A`.
+    static func typeName(declaredBy declaration: DeclSyntax) -> String? {
+        switch declaration.as(DeclSyntaxEnum.self) {
+        case .structDecl(let type):
+            Self.name(type.name)
+        case .classDecl(let type):
+            Self.name(type.name)
+        case .enumDecl(let type):
+            Self.name(type.name)
+        case .actorDecl(let type):
+            Self.name(type.name)
+        case .extensionDecl(let type):
+            Self.rootName(of: type.extendedType)
+        default:
+            nil
+        }
+    }
+
+    /// The name of a function marked `@Test`, or nil for another declaration.
+    static func freeTestFunctionName(_ declaration: DeclSyntax) -> String? {
+        guard let function = declaration.as(FunctionDeclSyntax.self), Self.isTest(function.attributes) else {
+            return nil
+        }
+        return Self.name(function.name)
+    }
+
+    /// True when the node, or any node inside it, declares a test: an `@Test`
+    /// or `@Suite` attribute, a type that inherits from or extends
+    /// `XCTestCase`, or a function whose name starts with `test`.
+    static func declaresTests(_ node: Syntax) -> Bool {
+        Self.isTestDeclaration(node) || node.children(viewMode: .sourceAccurate).contains(where: Self.declaresTests)
+    }
+
+    /// True when the node itself declares a test, as `declaresTests(_:)`
+    /// lists.
+    static func isTestDeclaration(_ node: Syntax) -> Bool {
+        switch node.as(SyntaxEnum.self) {
+        case .attribute(let attribute):
+            ["Test", "Suite"].contains(Self.attributeName(attribute))
+        case .inheritedType(let inherited):
+            Self.lastName(of: inherited.type) == "XCTestCase"
+        case .extensionDecl(let type):
+            Self.lastName(of: type.extendedType) == "XCTestCase"
+        case .functionDecl(let function):
+            Self.name(function.name)?.hasPrefix("test") ?? false
+        default:
+            false
+        }
+    }
+
+    /// True when the attributes hold `@Test`, in any branch of an `#if`
+    /// among them too.
+    static func isTest(_ attributes: AttributeListSyntax) -> Bool {
+        attributes.contains { element in
+            switch element {
+            case .attribute(let attribute):
+                Self.attributeName(attribute) == "Test"
+            case .ifConfigDecl(let block):
+                Self.isTest(block)
+            }
+        }
+    }
+
+    /// True when a branch of an `#if` among attributes holds `@Test`.
+    static func isTest(_ block: IfConfigDeclSyntax) -> Bool {
+        let branches = block.clauses.compactMap { clause in
+            clause.elements?.as(AttributeListSyntax.self)
+        }
+        return branches.contains(where: Self.isTest)
+    }
+
+    // MARK: Names
+
+    /// An attribute's name, the last component of a qualified one: `Test`
+    /// for `@Test` and for `@Testing.Test`.
+    static func attributeName(_ attribute: AttributeSyntax) -> String? {
+        Self.lastName(of: attribute.attributeName)
+    }
+
+    /// The name a type starts with: `A` for `A`, `A.B` and `A<B>`, or nil for
+    /// a type that starts with no name, such as `[A]`.
+    static func rootName(of type: TypeSyntax) -> String? {
+        switch type.as(TypeSyntaxEnum.self) {
+        case .identifierType(let identifier):
+            Self.name(identifier.name)
+        case .memberType(let member):
+            Self.rootName(of: member.baseType)
+        default:
+            nil
+        }
+    }
+
+    /// The name a type ends with: `B` for `B` and `A.B`, or nil for a type
+    /// that ends with no name, such as `[A]`.
+    static func lastName(of type: TypeSyntax) -> String? {
+        switch type.as(TypeSyntaxEnum.self) {
+        case .identifierType(let identifier):
+            Self.name(identifier.name)
+        case .memberType(let member):
+            Self.name(member.name)
+        default:
+            nil
+        }
+    }
+
+    /// The name a token spells, without backticks, or nil for a token that
+    /// is no name, or that the parser found missing, as in a `struct` with no
+    /// name.
+    static func name(_ token: TokenSyntax) -> String? {
+        guard token.presence == .present, let identifier = token.identifier else {
+            return nil
+        }
+        return identifier.name
+    }
+
+    /// The names in their order, each kept where it first occurs.
+    static func removingRepeats(_ names: [String]) -> [String] {
+        names.reduce(into: []) { kept, name in
+            guard !kept.contains(name) else {
+                return
+            }
+            kept.append(name)
+        }
+    }
+}

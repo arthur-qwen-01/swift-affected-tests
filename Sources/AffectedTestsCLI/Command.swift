@@ -1,4 +1,5 @@
 import AffectedTestsCore
+import AffectedTestsSyntax
 import Foundation
 
 /// The `affected-tests` command: reads its arguments, selects the tests a
@@ -30,9 +31,7 @@ public enum Command {
         if let warning = Self.warning(options, changedFiles: changed, model: model) {
             console.writeError(warning)
         }
-        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
-        let selector = Selector(model: model, options: selectorOptions)
-        let selection = selector.select(changedFiles: changed)
+        let selection = Self.selection(options, model: model, changedFiles: changed)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -54,6 +53,20 @@ public enum Command {
             throw CommandError("cannot read \(modelPath)")
         }
         return try JSONDecoder().decode(PackageModel.self, from: data)
+    }
+
+    /// The tests that `changedFiles` affect, as the scanner `--scanner` names
+    /// finds them.
+    static func selection(_ options: Options, model: PackageModel, changedFiles: [String]) -> Selection {
+        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
+        switch options.scanner {
+        case "token":
+            let selector = Selector(model: model, options: selectorOptions, scanner: TokenScanner.self)
+            return selector.select(changedFiles: changedFiles)
+        default:
+            let selector = Selector(model: model, options: selectorOptions, scanner: SyntaxScanner.self)
+            return selector.select(changedFiles: changedFiles)
+        }
     }
 
     /// The changed files: from `--changed-files` when given, otherwise from

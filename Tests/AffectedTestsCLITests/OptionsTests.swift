@@ -13,7 +13,8 @@ import Testing
             modelPath: nil,
             runAllOnUnowned: false,
             format: "args",
-            explain: false
+            explain: false,
+            scanner: "syntax"
         )
         #expect(request == .run(expected))
     }
@@ -28,6 +29,7 @@ import Testing
             "--run-all-on-unowned",
             "--format", "json",
             "--explain",
+            "--scanner", "token",
         ]
         let expected = Options(
             base: "origin/main",
@@ -37,7 +39,8 @@ import Testing
             modelPath: "model.json",
             runAllOnUnowned: true,
             format: "json",
-            explain: true
+            explain: true,
+            scanner: "token"
         )
         #expect(try Options.parse(arguments) == .run(expected))
     }
@@ -85,5 +88,17 @@ import Testing
             try Options.parse(["--format", "nope"])
         }
         #expect(error?.description == "unknown format nope")
+    }
+
+    @Test(arguments: ["syntax", "token"])
+    func scannerAcceptsTheTwoScanners(scanner: String) throws {
+        #expect(try Options.scanner(scanner) == scanner)
+    }
+
+    @Test func scannerRejectsAnyOtherValue() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--scanner", "regex"])
+        }
+        #expect(error?.description == "unknown scanner regex")
     }
 }
