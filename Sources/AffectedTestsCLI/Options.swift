@@ -6,6 +6,8 @@ struct Options: Equatable {
     enum Request: Equatable {
         /// Print the usage.
         case help
+        /// Print the version.
+        case version
         /// Select tests with these options.
         case run(Options)
     }
@@ -33,11 +35,15 @@ struct Options: Equatable {
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
-    /// them, whatever else they hold, or else the options they give. Throws at
-    /// the first argument that is wrong.
+    /// them, whatever else they hold, then the version whenever `--version`
+    /// is, or else the options they give. Throws at the first argument that is
+    /// wrong.
     static func parse(_ arguments: [String]) throws -> Request {
         guard !arguments.contains("-h"), !arguments.contains("--help") else {
             return .help
+        }
+        guard !arguments.contains("--version") else {
+            return .version
         }
         // Collects each option's value, the last one given winning, and the
         // flags given; then builds the options from them.
@@ -160,6 +166,10 @@ struct Options: Equatable {
       --format json             Full selection with reasons.
       --format explain          Human-readable explanation.
       --explain                 Also print the explanation to stderr.
+
+    OTHER
+      --version                 Print the version.
+      -h, --help                Print this usage.
 
     EXIT CODES
       0 success, 1 error, 3 (only with --format regex) nothing to run.

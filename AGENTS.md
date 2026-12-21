@@ -214,6 +214,35 @@ runs yet, which is where a new test starts. `--help` says the rest.
   only a closure supplies stays untested: `Console` was at 41.7% of lines that
   way (row 15).
 
+## Releases and versions
+
+Decided by the Maintainer on 2026-12-21, in row 28.
+
+- **A release is a tag on main**: a semantic version without a `v`, `0.1.0`
+  first. Below 1.0 until the Maintainer declares the interface settled: a
+  minor version for a change that breaks it, a patch for anything else.
+- **The version covers** the command's options, output formats and exit
+  codes, the `--format json` schema, the plugin's verb, and the public Swift
+  API of `AffectedTestsCore`, `AffectedTestsSyntax` and `AffectedTestsCLI`.
+  A change to any of them says in its pull request whether it breaks them.
+- **A release is made in a pull request** that sets `Version.current`
+  (`Sources/AffectedTestsCLI/Version.swift`), which `--version` prints, and
+  adds the release's section at the top of `CHANGELOG.md`, naming the rows it
+  closes; `VersionTests` checks that the two agree. Once it is merged, the
+  Maintainer tags the merge commit with the version. Only the Maintainer tags,
+  which a ruleset on tags can enforce.
+- **The tag starts `.github/workflows/release.yml`**, which refuses a tag
+  that isn't the version, builds the binaries, publishes the release with the
+  changelog's section as its notes, and installs each archive from it again
+  to run it. A pull request that changes the workflow runs its builds without
+  publishing.
+- **Between releases, `--version` prints the last release's version**: the
+  plugin builds from source, so the version lives in the source, not in what
+  the workflow writes into its own build.
+- **Releases are built and tested with Swift 6.2 only**, as CI is; the Linux
+  build pins `swift:6.2.4`, which the Static Linux SDK must match. A new Swift
+  version gets a row.
+
 ## Commits
 
 - Tag every commit as WORKFLOW.md says: `FEAT-<5-digit number>:` for work on
