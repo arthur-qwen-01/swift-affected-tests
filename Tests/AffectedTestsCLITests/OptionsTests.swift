@@ -73,6 +73,17 @@ import Testing
         #expect(try Options.parse(arguments) == .help)
     }
 
+    @Test(arguments: [
+        ["--version"],
+        ["--base", "main", "--version", "--unknown"],
+        ["--format", "nope", "--version"],
+        ["--version", "--base"],
+    ])
+    func versionWinsOverEveryArgumentButHelp(arguments: [String]) throws {
+        #expect(try Options.parse(arguments) == .version)
+        #expect(try Options.parse(arguments + ["--help"]) == .help)
+    }
+
     @Test func anOptionWithoutItsValueIsAnError() {
         let error = #expect(throws: CommandError.self) {
             try Options.parse(["--base"])

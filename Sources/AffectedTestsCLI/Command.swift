@@ -16,6 +16,9 @@ public enum Command {
             case .help:
                 console.write(Options.usage)
                 return 0
+            case .version:
+                console.write(Version.current)
+                return 0
             case .run(let options):
                 return try Self.run(options, console: console)
             }
