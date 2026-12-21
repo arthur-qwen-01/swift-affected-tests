@@ -136,8 +136,10 @@ import Testing
             directory.remove()
         }
         let streams = try Streams(in: directory, input: "")
-        // A directory opens for reading, and every read of it fails.
-        let unreadable = try #require(FileHandle(forReadingAtPath: directory.path))
+        // A handle opened only for writing fails every read, with the
+        // "Bad file descriptor" that the plugin's closed input gives.
+        let path = try directory.write("", to: "write-only.txt")
+        let unreadable = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
         let console = Console(output: streams.output, error: streams.error, input: unreadable)
         let arguments = ["--model", package.path(of: "model.json"), "--changed-files", "-"]
         let status = Command.run(BuiltIn.scannerArguments + arguments, console: console)
