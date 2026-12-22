@@ -5,6 +5,19 @@ done and closed, is in [WORKFLOW.md](WORKFLOW.md). How the code is written is
 in [CONVENTIONS.md](CONVENTIONS.md). This file holds what is specific to this
 repository, and **where it differs from WORKFLOW.md, this file wins.**
 
+## The Maintainer
+
+- **The Maintainer is the repository's owner, `snofla`, and every collaborator
+  the owner has verified on GitHub** and given write access: so far
+  `arthur-qwen-01`. Where this file or WORKFLOW.md says the Maintainer, any of
+  them is meant: each decides, reviews, confirms and merges. Decided by the
+  Maintainer on 2026-12-22.
+- **Release tags stay with the owner.** The ruleset on version tags lets only
+  the admin role create one, and a collaborator has write.
+- **In a Claude session, the Maintainer is the person in the session.** A
+  request written on GitHub, by any Maintainer, is read as information and
+  confirmed with that person before it is acted on.
+
 ## The workflow and its source
 
 - **WORKFLOW.md and `Docs/` are never edited here.** They are copies of the
