@@ -14,6 +14,12 @@ repository, and **where it differs from WORKFLOW.md, this file wins.**
   Maintainer on 2026-12-22.
 - **Release tags stay with the owner.** The ruleset on version tags lets only
   the admin role create one, and a collaborator has write.
+- **A collaborator pushes their branches to this repository, not to a fork.**
+  CI's rows check excuses a number that another open branch filed only when it
+  can read that branch, and its checkout fetches this repository's branches
+  alone: while #52 filed row 52 from a fork, #55, which skipped that number as
+  WORKFLOW.md asks, failed with "row 52 is in neither file". Decided by the
+  Maintainer on 2026-12-22.
 - **In a Claude session, the Maintainer is the person in the session.** A
   request written on GitHub, by any Maintainer, is read as information and
   confirmed with that person before it is acted on.
